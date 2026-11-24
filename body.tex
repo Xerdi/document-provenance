@@ -1,0 +1,1513 @@
+% SPDX-License-Identifier: CC-BY-ND-4.0 (see LICENSE)
+\section{Scope}
+
+\textbf{Status: 1.0, draft 1.}
+This document specifies an XMP metadata layer for generated documents --- namespaces,
+properties, value types, cardinalities, provenance of every value, and the
+order in which values must be produced.
+It is a draft: the open questions at its end are not yet decided, and nothing in it is stable until the final version 1.0.
+
+Requirement levels are used in the sense of RFC~2119: \textsc{must},
+\textsc{must not}, \textsc{should}, \textsc{should not} and \textsc{may}
+carry their normative meaning wherever they appear in small capitals.
+Everything else --- rationale, measurement, worked example --- is
+explanatory and binds nobody.
+
+\subsection{Why a document carries metadata at all}
+
+An archive that builds documents, such as \XDAP, records the provenance of
+every artefact it builds.  Beside each stored PDF it keeps a \emph{manifest}
+carrying the whole canonical source tuple: the \EDT commit, the portfolio commit that pinned it, the
+branding tree, the payload digest, the bound records, the context flags, the
+toolchain image, which timestamp guarantee the build took, and the detached
+signature over the artefact bytes.  That manifest is the audit record, and it
+is complete.
+
+It is also the one thing that never leaves.  The PDF is mailed on, filed,
+printed, re-sent and read three years later by somebody who has never heard
+of the archive and has no way to reach it.  The question that comes back is
+never \emph{may I see your build record}; it is \emph{what is this thing I am
+holding}.  A document that cannot answer that from its own bytes does not get
+answered at all.
+
+So the rule that governs this entire specification is a single sentence:
+
+\begin{quote}
+The manifest is the audit record and never leaves; the PDF circulates and
+must explain itself.
+\end{quote}
+
+XMP is the \emph{in-document projection} of facts that already exist
+elsewhere.  Every value in it is \textbf{derived, never separately authored}.
+If a mechanism in this specification would let somebody write a provenance
+value into XMP that contradicts the archive record, that mechanism is a
+defect and \textsc{must} be removed rather than documented.
+
+Where the two disagree, the archive record wins and the PDF is wrong.  A
+consumer that needs certainty \textsc{must} resolve
+\code{xdap:archiveRecord} and read the record; the XMP tells it where to
+look and what it expects to find, which is exactly as much as an
+in-document projection can honestly do.  The archive need not be public: a
+consumer without access learns where certainty is held and whom to ask
+(\code{xdap:custodian}, \code{xdap:custodianContact}), not the record
+itself.
+
+\subsection{XMP describes evidence.  It is not evidence.}
+
+This is the load-bearing distinction in the whole design, and it is the one
+an implementation will be tempted to erode, because XMP is a text format and
+anything can be base64'd into a text format.
+
+\begin{itemize}
+  \item A \emph{signature} lives in the PDF's signature structures: a CMS
+        object in a \texttt{/Sig} dictionary, over a byte range.  Long-term
+        validation material --- certificates, OCSP responses, CRLs, timestamp
+        tokens --- lives in the document security store (\texttt{/DSS}) and
+        its per-signature \texttt{/VRI} entries.  Those are the places a
+        validator looks, and they are the only places that can settle
+        anything.
+  \item \emph{XMP} indexes and describes that material.  It says what was
+        looked at, by whom, when, with what result, and where the full record
+        is kept.  It settles nothing.
+\end{itemize}
+
+Therefore, normatively:
+
+\begin{itemize}
+  \item An XMP property defined by this specification \textsc{must not}
+        contain a CMS or PKCS\#7 structure, an X.509 certificate, a
+        certificate chain, an OCSP response, a CRL, an RFC~3161 timestamp
+        token, or any encoding of any of them.  A processor that encounters
+        such content \textsc{must} treat the record as malformed and
+        \textsc{must not} act on it.
+  \item No property of this specification \textsc{may} be the sole basis for
+        a trust decision.  A consumer that wants to know whether a signature
+        is valid \textsc{must} verify the signature.
+  \item There is deliberately \textbf{no} property saying whether this
+        document is signed, and no property carrying a signature status.  An
+        \code{xmp:signatureStatus} proves nothing, and a user interface
+        that renders one as though it did is a worse outcome than showing
+        nothing.  Any future property that could be read that way is a defect
+        in this specification.
+\end{itemize}
+
+The evidence records specified in \emph{The \texttt{xdp} schema} below are
+built to obey this: every record carries an \code{xdp:recordRef} naming
+where the real material is held, and its finding is explicitly a
+\emph{report of an observation}, stamped with who made it and when, not a
+verdict that travels.
+
+\paragraph{And a document cannot describe its own signature}~
+
+There is a second, harder consequence, and it is easy to miss.  XMP sits
+inside the byte range a signature covers.  The metadata therefore has to be
+final before the first signature exists, which means it can never say
+anything about that signature --- not its presence, not its profile, not its
+validity.
+
+The same argument rules out a digest of the artefact itself, a harness
+verdict, and a page count taken after assembly.  A file cannot contain a
+statement about its own finished bytes.
+
+What XMP \emph{can} carry is evidence about material that was already final
+when the build started: a source document, a signature on a source document,
+and the revision this one was derived from.  That is the whole of the
+evidence surface, and its boundary is not a policy choice but arithmetic.
+
+\subsection{Five identities, and keeping them apart}
+
+The words \emph{document}, \emph{version} and \emph{copy} are used
+interchangeably in ordinary speech and mean five different things here.
+Collapsing any two of them produces metadata that reads as authority and is
+fiction.
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.29\linewidth}>{\RaggedRight\arraybackslash}p{0.31\linewidth}>{\RaggedRight\arraybackslash}p{0.32\linewidth}@{}}
+\hline
+\textbf{Concept} & \textbf{Carried by} & \textbf{Changes when} \\
+\hline
+The conceptual original document --- the thing that existed before the producer
+  touched it &
+  \code{xmpMM:OriginalDocumentID} &
+  never, once assigned \\
+A document --- the identity a chain of revisions shares &
+  \code{xmpMM:DocumentID} &
+  never, for the life of the chain \\
+A source-document instance --- specific bytes that went in &
+  an \code{xmpMM:Ingredients} entry, plus an \code{xdp:Evidence}
+  record of kind \texttt{source-document} &
+  n/a; it is a fact about other bytes \\
+A generated PDF instance --- these bytes &
+  \code{xmpMM:InstanceID} &
+  every build, except a reproducible repeat of identical declared inputs \\
+A later revision or a signed instance &
+  a different \code{xmpMM:InstanceID}, whose
+  \code{xmpMM:DerivedFrom} names this one &
+  see the caveat below \\
+\hline
+\end{longtable}}
+
+\paragraph{The caveat, which is the important row}~
+
+A revision produced by \emph{signing} an existing artefact, or one
+\emph{received} from outside, is not typeset.  No \LaTeX\ run occurs, so
+nothing in this specification writes its metadata.  A signature is an
+incremental update: it appends bytes and leaves the existing metadata stream
+in place.
+
+The consequence is blunt and \textsc{must} be stated in any consumer's
+interface: \textbf{a signed revision carries the XMP of the revision it was
+made from.}  That XMP is still correct about provenance --- the same sources
+produced the same content --- and it is silent about the signature and stale
+about lineage.  In particular:
+
+\begin{itemize}
+  \item A consumer \textsc{must not} conclude from XMP that a document is
+        unsigned.  Absence of a signature statement is guaranteed, not
+        informative.
+  \item A consumer \textsc{must not} conclude from XMP that it holds the
+        current revision.  Lineage points backwards only, because an artefact
+        at \texttt{0444} whose digest is in its own manifest can never be
+        told that a successor exists.
+  \item A consumer \textsc{must not} read \code{xmpMM:InstanceID} as
+        identifying the bytes it is holding.  The property means \emph{these
+        exact bytes as the producer emitted them}, and after an incremental
+        signature the file is no longer those bytes while the identifier is
+        unchanged --- so a signed revision carries its \emph{predecessor's}
+        instance id, and the archive may meanwhile have allocated a
+        different id for the revision the file actually is.  Two files with
+        the same \code{xmpMM:InstanceID} are therefore not necessarily
+        identical, which is the one inference the property invites.  The
+        digest in the manifest is the answer to \emph{are these the bytes}.
+        Signing is not the only cause: an identifier derived from the job
+        name and the date alone is the same for two builds of different
+        content under one fixed \texttt{SOURCE\_DATE\_EPOCH}.  Such an
+        identifier does not even identify a typesetting run; see
+        \emph{Determinism}.
+  \item \code{xmpMM:DerivedFrom} on a built revision names the revision it
+        supersedes.  It is written by the typesetting run because the
+        predecessor is an input; it is never written retroactively.
+\end{itemize}
+
+\subsection{Author, owner, approver}
+
+Three roles, distinct even when one person fills all three, and exactly one
+of them has a standard property waiting for it.
+
+\begin{description}
+  \item[Author] who wrote the text.  This is what \code{dc:creator} means
+        (\emph{an entity primarily responsible for making the resource}), and
+        it is what \LaTeX's \cs{author} feeds through \texttt{hyperref} into
+        the packet.
+  \item[Owner] who is accountable for the document being correct and
+        current.  A custody role over the \emph{process}, not over the words:
+        the person a reviewer chases when a procedure is out of date.
+  \item[Approver / signatory] who decided it may be issued.
+\end{description}
+
+\paragraph{Author}
+\code{dc:creator} \textsc{must} carry the author and \textsc{must not}
+carry the owner or the approver.  This is not pedantry: setting \cs{author} to the
+owner puts the wrong name in the machine-readable metadata of every
+copy.  It is invisible until somebody queries a corpus, and then it is
+invisible in a way that has already been believed.
+
+\paragraph{Owner}
+No standard property means \emph{accountable that this is correct and
+current}, and the near misses are worth naming so the question is not
+reopened:
+
+\begin{itemize}
+  \item \code{xmpRights:Owner} is a list of \emph{legal} owners --- a
+        copyright statement.  A document whose copyright sits with one organisation and
+        whose document-control owner is the compliance officer would then
+        say two contradictory things with one property.
+  \item \code{dc:publisher} is \emph{an entity responsible for making the
+        resource available}.  That is distribution, not accountability for
+        content.
+  \item \code{xmpMM:Manager} names an asset-management \emph{system}, not
+        a person.
+\end{itemize}
+
+So \code{xdp:owner} is introduced, and it is one of only two properties in
+the \texttt{xdp} schema that describes content rather than production.
+
+\paragraph{Approver}
+No property, deliberately.  Approval already has a home --- the signature
+structures --- and the \emph{XMP describes evidence} rule applies with
+full force: writing \emph{approved by X on date Y} into machine-readable
+metadata creates an assertion that reads as verified and is not.  Where a
+controlled document records an approver in its typeset control table without
+a cryptographic signature, that is a typeset fact, and \textsc{must} stay
+one.  If the approval is later signed, the signature is the record.
+
+\subsection{Namespaces: two, and why}
+
+\paragraph{The decision}
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.16\linewidth}>{\RaggedRight\arraybackslash}p{0.36\linewidth}>{\RaggedRight\arraybackslash}p{0.40\linewidth}@{}}
+\hline
+\textbf{Prefix} & \textbf{URI} & \textbf{Schema name} \\
+\hline
+\texttt{xdp}  & \code{http://ns.xerdi.com/xdp/1.0/}  &
+  XDP Document Provenance \\
+\texttt{xdap} & \code{http://ns.xerdi.com/xdap/1.0/} &
+  XDAP Artefact Custody \\
+\hline
+\end{longtable}}
+
+The prefixes are named after the two systems the schemas were designed for.
+\XDP\ (Xerdi's Documentation Project) is a \LaTeX\ document framework: the
+\emph{producer}, a typesetting run describing its own inputs.  \XDAP\
+(Xerdi's Document Automation Platform) builds documents and keeps their
+records in an archive: the \emph{custodian}.  Any producer \textsc{may} emit
+\texttt{xdp} properties and any custodian \texttt{xdap} properties; the
+prefix tells a reader which kind of claim is in front of it, not which
+program wrote it.  This specification has no abbreviation of its own:
+wherever \XDP\ and \XDAP\ appear in it, they mean these two systems.
+
+\texttt{xerdi.com} is controlled by Xerdi, the publisher of this
+specification.  The URIs are
+\textbf{identifiers, not locations}: they \textsc{must not} be dereferenced
+by a consumer, they need not resolve, and they \textsc{must not} move.  A
+repository path or a \texttt{git} URL would have been both.
+
+The \texttt{1.0} is a namespace \emph{generation}, not a schema version.
+Adding a property or a value type \textsc{must not} change the URI; only
+removing a property, or redefining what an existing one means, may, and that
+is a last resort because it orphans every file already written.  The
+preferred prefixes are recommendations in the XMP sense: the URI is the
+identity, and a consumer \textsc{must} bind on the URI.
+
+\paragraph{Why two and not one}
+
+The tempting simplification is a single \texttt{xdp} namespace covering
+everything.  It is wrong for four reasons, and the first is the one that
+settles it.
+
+\emph{Different asserters.}  An \texttt{xdp} property is a typesetting run
+describing its own inputs: self-asserted, checkable by re-running the build,
+and meaningful to anybody who compiles a document.  An \texttt{xdap} property
+is a \emph{custodian} describing a record it holds in an archive it is
+accountable for.  Those are not the same kind of claim and a reader has to be
+able to tell which one is in front of them without consulting a table.  The
+prefix does that.
+
+\emph{The typesetting side must stand alone.}  A producer may have no archive at all, and
+a namespace that only coheres while a manifest is sitting next to it is of no
+use to it.  Splitting on the asserter is what makes the
+typesetting half self-contained; see \emph{What stands without an archive} below.
+
+\emph{Different lifetimes.}  The \texttt{xdp} schema versions with the
+document framework; the \texttt{xdap} schema versions with the archive record
+format.  One namespace forces one generation number over two things that are
+released independently, and the first divergence would be a lie.
+
+\emph{Different consequences for being wrong.}  An incorrect
+\code{xdp:edtCommit} misidentifies a build.  An incorrect
+\code{xdap:dispositionDate} contributes to destroying a record.  Keeping
+them in one namespace makes it harder, not easier, to hold the second to a
+higher standard.
+
+The cost of the split is one extra \texttt{xmlns} declaration and one extra
+schema description per file.  That is the correct price.
+
+\paragraph{The rule that enforces the split}
+
+A producer \textsc{must not} emit any \texttt{xdap} property unless it also
+emits \code{xdap:archiveRecord}.  Custody cannot be claimed without naming
+the record that backs it.  A workstation build with no archive therefore
+emits \texttt{xdp} properties only, and \emph{cannot} accidentally assert a
+retention policy it has no authority over.
+
+\paragraph{What stands without an archive}
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.46\linewidth}>{\RaggedRight\arraybackslash}p{0.50\linewidth}@{}}
+\hline
+\textbf{Stands alone} & \textbf{Needs a custodian} \\
+\hline
+The \texttt{xdp} schema and its value types
+  (\texttt{Digest}, \texttt{Evidence}, \texttt{SourceTuple}) &
+  The \texttt{xdap} schema in its entirety \\
+The emitting API and the injection contract &
+  \code{xdap:origin}, which is a statement about how a custodian came to
+  hold bytes \\
+The determinism requirements &
+  The retention model, which is a custody statement and needs an archive to
+  be re-derived from \\
+The evidence discipline and its prohibitions &
+  The specific manifest field names \\
+The PDF/A analysis below & --- \\
+\hline
+\end{longtable}}
+
+The projection rule itself stands alone, with its authority generalised: an
+integrator's own build record takes the manifest's place, and
+\code{xdp:sourceTuple} then projects that instead.  What does not
+generalise is custody, which is why it is a separate namespace.
+
+\subsection{Reused properties and their meaning}
+
+Nothing is invented where a standard property already models the concept.
+What follows fixes the \emph{meaning} of properties this specification does not own, which
+is a normative act even though the property is somebody else's.
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.28\linewidth}>{\RaggedRight\arraybackslash}p{0.66\linewidth}@{}}
+\hline
+\textbf{Property} & \textbf{What it means here} \\
+\hline
+\code{xmpMM:DocumentID} &
+  The \emph{document}: the identity a chain of revisions shares.  When a
+  custodian holds the document, it \textsc{must} be a URI built from the
+  custodian's own document id; \XDAP\ writes
+  \code{urn:xdap:document:<id>}.
+  Otherwise a stable URI of the producer's choosing. \\
+\code{xmpMM:InstanceID} &
+  These exact bytes as the producer emitted them.  Under
+  \texttt{wall-clock} it \textsc{must} be new for every build; when a
+  custodian holds the document it \textsc{must} be a URI built from the
+  custodian's own build id, for which \XDAP\ uses
+  \code{urn:xdap:revision:<id>}.  Under \texttt{source-date-epoch} it
+  \textsc{must} be derived as \emph{Determinism} says, custodian or not, and
+  \textsc{must not} be derived from the job name and the date alone; \XDAP\
+  then writes \code{urn:xdap:instance:<hex>}. \\
+\code{xmpMM:OriginalDocumentID} &
+  The conceptual original: the document this one ultimately derives from
+  across a format change or an ingest.  Written only when there genuinely was
+  one. \\
+\code{xmpMM:DerivedFrom} &
+  A \texttt{ResourceRef} naming the revision this build supersedes.  Absent
+  for the first revision of a chain.  Never written retroactively. \\
+\code{xmpMM:Ingredients} &
+  Resources whose \emph{content} entered this PDF: source documents and
+  embedded attachments.  Not records about a person bound into the payload:
+  see \code{xdp:records} under \emph{Properties deliberately not
+  introduced}.  Not the machinery that produced it --- see
+  \code{xdp:sourceTuple}. \\
+\code{xmpMM:History} &
+  Lifecycle events of the typesetting run only, as \texttt{ResourceEvent}
+  entries.  A history entry is not evidence and \textsc{must not} be used to
+  record a signature. \\
+\code{xmpMM:VersionID} &
+  Written by the \LaTeX\ PDF management layer.  Informational.  It
+  \textsc{must not} be read as a position in the revision chain: a revision
+  number here is \emph{derived} from chain position and is never assigned,
+  precisely so that two concurrent builds cannot race over it. \\
+\code{xmpMM:RenditionClass} &
+  The audience or context this build was made for --- the redacted public
+  copy, the internal one.  Informational; the authoritative flags are in
+  \code{xdp:context}. \\
+\code{dc:creator} &
+  The author.  See \emph{Author, owner, approver}. \\
+\code{dc:source} &
+  Already written by the toolchain, and it means \textbf{the typeset source
+  file} (\texttt{agreement.tex}).  It \textsc{must not} be
+  repurposed for a source \emph{document}; that is a collision waiting to be
+  misread, and \code{xmpMM:Ingredients} is the right place. \\
+\code{xmp:CreateDate} &
+  Under \texttt{wall-clock}, when these bytes were produced.  Under
+  \texttt{source-date-epoch}, the date of the version: see
+  \emph{The date of a reproducible build}. \\
+\code{pdfaid:*}, \code{pdfuaid:*} &
+  The conformance the producer \emph{declares}.  Written by the toolchain.
+  Not a verdict; see \emph{PDF/A} below. \\
+\code{pdfd:declarations} &
+  Conformance claims by the producer, with \texttt{claimBy} and
+  \texttt{claimDate}.  A claim, made at production time, about how the file
+  was produced.  It \textsc{must not} be used to carry a validator's finding
+  about the finished bytes. \\
+\hline
+\end{longtable}}
+
+\subsection{The \texttt{xdp} schema}
+
+Namespace \code{http://ns.xerdi.com/xdp/1.0/}, preferred prefix
+\texttt{xdp}.  Struct fields live in the same namespace as the properties,
+following the precedent of the PDF Declarations schema.
+
+\paragraph{Mutability vocabulary}~
+
+\emph{Immutable} is the wrong word for anything inside a PDF, and this
+specification does not use it.  Nothing in the file enforces anything; what
+makes an artefact immutable is the archive holding it at \texttt{0444} with
+its digest in a manifest, and that lives outside the file.  Three honest
+terms are used instead:
+
+\begin{description}
+  \item[fixed-at-generation] Written once by the producer.  Nothing prevents
+        a later change; the value states what was true when it was written.
+  \item[tamper-evident] Additionally inside the byte range of at least one
+        signature, so an alteration is \emph{detectable} by verifying that
+        signature.  Detectable, not prevented.
+  \item[stale-by-design] A projection of a record that may change after the
+        file is written.  The file cannot be updated, so a consumer
+        \textsc{must} re-derive from the named authority before acting.
+\end{description}
+
+A property that is \emph{tamper-evident} only becomes so once signed, and
+only for as long as somebody actually verifies the signature.  Before the
+first signature every property is merely \emph{fixed-at-generation}.
+
+\paragraph{Top-level properties}
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.20\linewidth}>{\RaggedRight\arraybackslash}p{0.20\linewidth}>{\RaggedRight\arraybackslash}p{0.10\linewidth}>{\RaggedRight\arraybackslash}p{0.18\linewidth}>{\RaggedRight\arraybackslash}p{0.20\linewidth}@{}}
+\hline
+\textbf{Property} & \textbf{XMP type} & \textbf{Card.} &
+\textbf{Mutability} & \textbf{Authority} \\
+\hline
+\code{xdp:sourceTuple} & \texttt{SourceTuple} (struct) & 0..1 &
+  fixed-at-generation & projection; manifest authoritative \\
+\code{xdp:inputDigest} & \texttt{Digest} & 0..1 &
+  fixed-at-generation & projection; manifest authoritative \\
+\code{xdp:evidence} & \texttt{Bag Evidence} & 0..1 &
+  fixed-at-generation & index only; never proof \\
+\code{xdp:owner} & \texttt{ProperName} & 0..1 &
+  fixed-at-generation & authoritative (it is content) \\
+\hline
+\end{longtable}}
+
+All four are XMP category \texttt{internal} except \code{xdp:owner},
+which is \texttt{external}: it is authored in the document and is meaningful
+to a human reader, whereas the others are generated and \textsc{must not}
+be hand-edited.
+
+\paragraph{\texttt{xdp:inputDigest}: the same inputs, built again}~
+
+\code{xdp:inputDigest} identifies the inputs of a build, whenever it was
+built.  It is a digest over the content of the \EDT\ and its included sources,
+the branding content, the payload, any other data the build reads, the context
+flags and the toolchain, each as \emph{Determinism} requires.  It \textsc{must not}
+cover the build date, the epoch, the document id, the predecessor, or any
+part of an observation.  Two builds of the same inputs on different dates
+therefore carry the same \code{xdp:inputDigest}, under either timestamp
+guarantee.
+
+Equal values say that the inputs were equal, not that the bytes are.  Because
+it is taken over the content actually used, it \textsc{may} be written where
+\code{xdp:sourceTuple} may not.  A producer \textsc{must not} write it when
+any input cannot be included by its content: an unpinned mount, or a
+toolchain without a content id such as a plain \TeX\ installation.  An
+incomplete value would claim more than is true.
+
+\paragraph{Encoding, version 1}~
+
+\code{xdp:algorithm} is \texttt{SHA-256}, taken over the UTF-8 bytes of one
+JSON object serialised as RFC~8785 (JSON Canonicalization Scheme), which
+fixes member order, number form and escaping.  Inside the object every digest
+is written \texttt{sha256:} followed by 64 lowercase hexadecimal digits.  The
+members, each omitted when the build had no such input:
+
+\begin{description}
+  \item[\texttt{v}] The number \texttt{1}.  A later encoding is a new value
+        here, not a new property.
+  \item[\texttt{edt}] An array of \texttt{\{"name", "tree"\}} objects: the
+        \EDT\ and every other \EDT\ built into this PDF, \texttt{name} as
+        \code{xdp:edtRef} spells it, sorted by name.
+  \item[\texttt{sources}] The same for source material an \EDT\ pins,
+        sorted by name.
+  \item[\texttt{branding}] The tree digest of the branding content.
+  \item[\texttt{payload}] The digest value of \code{xdp:payloadDigest}.
+  \item[\texttt{data}] Every value the build reads that lies outside the
+        payload and the trees, such as the issuing organisation's own record:
+        an object from the producer's name for it to the digest of the
+        RFC~8785 serialisation of its values.  The names do not reach the
+        packet; only the final digest does.
+        Recomputing \code{xdp:inputDigest} therefore takes the inputs
+        themselves and, for \texttt{data}, the names the producer gave them,
+        which the archive record holds; the packet alone never suffices.
+  \item[\texttt{context}] The entries of \code{xdp:context}, as an object
+        from key to value.
+  \item[\texttt{toolchain}] The value of \code{xdp:toolchain}.
+\end{description}
+
+A \emph{tree digest} is the digest of the RFC~8785 serialisation of an array
+of \texttt{[path, content]} pairs, sorted by the bytes of the path.  A path is
+relative, separated by \texttt{/}, and taken as git stores it, without
+Unicode normalisation.  The content is the digest of the file's bytes as the
+build read them, after any line-ending or filter conversion; for a symbolic
+link it is the string \texttt{link:} followed by the target.  File modes do
+not count.  In a git working copy the files are those git tracks, with the
+working copies of submodules included under their path; a tracked file that is
+missing, as in a submodule that was never initialised, is left out.  Outside
+git they are every regular file except under \texttt{.git/}.  So a tree is
+identified by what the build saw, not by how it arrived: a commit id is not
+used, because a modified tree has none and that is when one is needed.
+
+\paragraph{Value type: \texttt{xdp:Digest}}~
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.24\linewidth}>{\RaggedRight\arraybackslash}p{0.18\linewidth}>{\RaggedRight\arraybackslash}p{0.10\linewidth}>{\RaggedRight\arraybackslash}p{0.39\linewidth}@{}}
+\hline
+\textbf{Field} & \textbf{Type} & \textbf{Req.} & \textbf{Meaning} \\
+\hline
+\code{xdp:algorithm} & Closed Choice of Text & yes &
+  One of \texttt{SHA-256}, \texttt{SHA-384}, \texttt{SHA-512}.  Named rather
+  than assumed so the archive can migrate without the property changing
+  meaning.  In an \code{xdp:Evidence} record of kind \texttt{source-commit}
+  only, and there always, \texttt{git-sha1} or \texttt{git-sha256}: git's
+  object id of the commit, in the repository's object format.  That is not a
+  plain hash of the commit's bytes, which the name says.  It \textsc{must not}
+  be used anywhere else. \\
+\code{xdp:digestValue} & Text & yes &
+  Lowercase hexadecimal, no separators, full length for the algorithm (40
+  digits for \texttt{git-sha1}).  A truncated digest \textsc{must not} be
+  written. \\
+\hline
+\end{longtable}}
+
+\paragraph{Value type: \texttt{xdp:SourceTuple}}~
+
+The build coordinates: what was applied to what, with which machinery.
+These are deliberately \emph{not} \code{xmpMM:Ingredients} entries.  An
+ingredient is a resource whose content was incorporated; an \EDT is the
+function applied to content, a toolchain image is the environment it ran in,
+and a context flag is an argument.  Forcing them into
+\texttt{ResourceRef} would lose exactly the field names an auditor needs,
+because \texttt{ResourceRef} has no place for a toolchain or a branding tree.
+
+A commit id in this struct claims that the content used is the content of that
+commit.  A producer \textsc{must not} write \code{xdp:sourceTuple} when the
+\EDT, portfolio or branding content it used has uncommitted changes, or comes
+from a checkout at another commit than the one recorded.  A clean checkout at
+the wrong commit misidentifies the source just as a modified one does.
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.26\linewidth}>{\RaggedRight\arraybackslash}p{0.16\linewidth}>{\RaggedRight\arraybackslash}p{0.09\linewidth}>{\RaggedRight\arraybackslash}p{0.40\linewidth}@{}}
+\hline
+\textbf{Field} & \textbf{Type} & \textbf{Req.} & \textbf{Source and meaning} \\
+\hline
+\code{xdp:edtRef} & Text & yes &
+  The \EDT as the register spells it, including its group
+  (\texttt{legal/services-agreement}).  From the manifest's
+  \texttt{source.template}. \\
+\code{xdp:edtCommit} & Text & yes &
+  Full 40-character commit id.  Never abbreviated. \\
+\code{xdp:portfolioCommit} & Text & no &
+  The document portfolio commit that pinned the \EDT.  Absent for a build that did
+  not go through a portfolio. \\
+\code{xdp:brandingUrl} & URI & no &
+  The branding tree as a URL, not as a checkout path: a path says where this
+  instance happened to put it and nothing to whoever re-derives elsewhere.
+  git's scp-like address (\texttt{git@host:path}) is not a URI; a producer
+  writes the URL form (\texttt{ssh://git@host/path}).  The same holds for every
+  URI field that names a repository. \\
+\code{xdp:brandingCommit} & Text & no & Full commit id. \\
+\code{xdp:payloadDigest} & \texttt{Digest} & no &
+  \texttt{SHA-256} over the RFC~8785 serialisation of the payload
+  \emph{as compiled}, as the JSON value it denotes; a payload that is no JSON
+  value gets none.  RFC~8785 writes numbers as IEEE doubles, so a producer
+  \textsc{must} refuse a payload holding an integer outside
+  $\pm(2^{53}-1)$ or a non-finite number rather than let it round, and
+  amounts \textsc{should} be strings.  The digest and not the payload: the metadata must
+  identify the input without the document becoming a second copy of a
+  customer record.  A digest of personal data is pseudonymised, not
+  anonymous: whoever holds or can guess the values can confirm them. \\
+\code{xdp:context} & Seq Text & no &
+  Context flags as \texttt{key=value}, sorted by key.  Sorted because an
+  unsorted set makes two identical builds differ. \\
+\code{xdp:toolchain} & Text & yes &
+  The toolchain image reference \emph{including its content id} --- the
+  image id or repository digest, with its algorithm --- not a bare tag.  A tag
+  is a name; a digest is the image. \\
+\code{xdp:timestampGuarantee} & Closed Choice of Text & yes &
+  \texttt{wall-clock} or \texttt{source-date-epoch}.  Which guarantee this
+  build took.  A record that omitted this would not identify the file. \\
+\code{xdp:sourceDateEpoch} & Integer & no &
+  Required when \code{xdp:timestampGuarantee} is
+  \texttt{source-date-epoch}; \textsc{must} be absent otherwise.  The date of
+  the version, not of the build. \\
+\hline
+\end{longtable}}
+
+\paragraph{Value type: \texttt{xdp:Evidence}}~
+
+One record is one \emph{observation}: somebody or something looked at
+something at a moment and reported what it found.  Read it as a laboratory
+note, not as a certificate.
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.28\linewidth}>{\RaggedRight\arraybackslash}p{0.16\linewidth}>{\RaggedRight\arraybackslash}p{0.09\linewidth}>{\RaggedRight\arraybackslash}p{0.38\linewidth}@{}}
+\hline
+\textbf{Field} & \textbf{Type} & \textbf{Req.} & \textbf{Meaning} \\
+\hline
+\code{xdp:kind} & Closed Choice of Text & yes &
+  \texttt{source-document}, \texttt{source-signature},
+  \texttt{source-commit}, \texttt{predecessor-artefact},
+  \texttt{attachment}.  Closed: an unknown kind \textsc{must} cause a
+  consumer to ignore the record rather than guess at it. \\
+\code{xdp:subject} & URI & yes &
+  What the observation is about, as a URI in the producer's identity space
+  (\code{urn:xdap:revision:...}, or the source document's own
+  \code{xmpMM:InstanceID}). \\
+\code{xdp:subjectName} & Text & no &
+  A human-readable name for the subject.  Presentation only. \\
+\code{xdp:digest} & \texttt{Digest} & yes &
+  Over the subject's bytes as they were when observed; for a
+  \texttt{source-commit}, the commit's object id.  This is what makes the
+  record checkable at all. \\
+\code{xdp:embeddedFileName} & Text & no &
+  When the subject travels with this PDF as an associated file, the
+  \texttt{/UF} value of exactly one entry in \texttt{/EmbeddedFiles}.  See
+  \emph{Associated files}. \\
+\code{xdp:observedAt} & Date & yes &
+  When the observation was made.  Not when the subject was made. \\
+\code{xdp:observedBy} & Text & yes &
+  The agent, with version (\texttt{pyhanko 0.32.0}).  A finding without an
+  observer is an opinion with no owner. \\
+\code{xdp:finding} & Closed Choice of Text & cond. &
+  Required for \texttt{source-signature} and \texttt{source-commit};
+  otherwise \textsc{must} be absent.  The vocabulary is \textbf{per kind}
+  and the two \textsc{must not} be mixed:
+  for \texttt{source-signature}, \texttt{valid}, \texttt{indeterminate},
+  \texttt{invalid}, \texttt{not-run};
+  for \texttt{source-commit}, git's own verdicts, named \texttt{verified},
+  \texttt{bad}, \texttt{revoked-key}, \texttt{expired-signature},
+  \texttt{expired-key}, \texttt{unverifiable}, \texttt{unknown-signer},
+  \texttt{unsigned}.
+  Two vocabularies rather than one because forcing the second into the
+  first loses the distinction it exists for: \texttt{unknown-signer} is not
+  \texttt{indeterminate} --- the signature is cryptographically fine and it
+  is the \emph{signer} who could not be established --- and rendering it as
+  either a pass or an accusation is a claim the producer has no grounds
+  for.  \texttt{not-run} is not \texttt{valid}, and \texttt{indeterminate}
+  means \emph{not yet answerable}. \\
+\code{xdp:findingProfile} & Text & no &
+  The profile reached, e.g. \texttt{PAdES B-LT}.  A request that asked for
+  \texttt{B-LT} and reached \texttt{B-T} is not a success with a footnote. \\
+\code{xdp:findingDetail} & Text & no &
+  Human-readable, one sentence.  \textsc{must not} carry structured data. \\
+\code{xdp:findingReport} & URI & no &
+  The stored validation report. \\
+\code{xdp:verificationKeyId} & Text & no &
+  The \emph{full} fingerprint of the key the finding was made against ---
+  never a short key id, and a producer that holds only a short one
+  \textsc{must} resolve it or \textsc{must} omit the field.  Measured on
+  git: \texttt{\%GK} yields an \texttt{SHA256:} fingerprint for an SSH
+  signature and a key \emph{id} for a GPG one, so the two cannot be
+  projected by the same rule.  Omitting is correct and abbreviating is not,
+  because a manifest has to name a key unambiguously
+  years later when its successor is in the same keyring.  A fingerprint is an
+  identifier, not a key: a consumer \textsc{must not} treat it as one. \\
+\code{xdp:verificationKeyRef} & URI & no &
+  Where that key is published.  This specification defines no key
+  distribution scheme and \textsc{must not} be read as defining one; it
+  records the dependency, which resolves to a location the publisher of the
+  key controls. \\
+\code{xdp:recordRef} & URI & yes &
+  Where the full evidence is held.  Required without exception: it is the
+  hinge of the whole design.  A record with no \code{xdp:recordRef} is a
+  claim with nothing behind it and \textsc{must} be rejected as malformed. \\
+\hline
+\end{longtable}}
+
+\subsection{The \texttt{xdap} schema}
+
+Namespace \code{http://ns.xerdi.com/xdap/1.0/}, preferred prefix
+\texttt{xdap}.  Every property is XMP category \texttt{internal}.
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.27\linewidth}>{\RaggedRight\arraybackslash}p{0.16\linewidth}>{\RaggedRight\arraybackslash}p{0.08\linewidth}>{\RaggedRight\arraybackslash}p{0.40\linewidth}@{}}
+\hline
+\textbf{Property} & \textbf{Type} & \textbf{Card.} & \textbf{Meaning} \\
+\hline
+\code{xdap:archiveRecord} & URI & 1 &
+  The archive record that is authoritative for everything projected here.
+  Required whenever any \texttt{xdap} property is present.  Under
+  \texttt{wall-clock} it names the archive record of this build.  Under
+  \texttt{source-date-epoch} it \textsc{must} be a URL built from
+  \code{xmpMM:InstanceID}, at which the custodian lists the records of every
+  build with that instance id, and \textsc{must not} contain a build id.  It
+  \textsc{must} be an \texttt{https} URL under a name the custodian intends to
+  keep, not an internal host name: the PDF circulates for years and outside the
+  custodian's network.  The custodian \textsc{may} require authentication,
+  and \textsc{may} serve the record as a page, as data, or both; serving both
+  from this one URL, by content negotiation, keeps one address in the file
+  for a reader and a program alike. \\
+\code{xdap:custodian} & Text & 1 &
+  The organisation holding that record.  Not the client, not the author: the
+  party a question about the archive is addressed to. \\
+\code{xdap:custodianContact} & Bag URI & 0..1 &
+  How to reach that party, as URIs: \texttt{mailto:} for an address,
+  \texttt{https:} for a page.  A custodian \textsc{should} write it.  It
+  \textsc{must} name a role, not a person: the PDF outlives employment, and a
+  personal address is personal data. \\
+\code{xdap:origin} & Closed Choice of Text & 1 &
+  \texttt{built}, \texttt{signed-here}, \texttt{received}.  Unavoidable: no
+  standard property distinguishes \emph{we compiled this} from \emph{this
+  came back from outside and we merely hold it}, and the difference changes
+  what every other property means.  A \texttt{built} revision is
+  re-derivable; a \texttt{signed-here} one is not, because a signature value
+  is unique to the moment it was made; for a \texttt{received} one the
+  custodian can attest custody and not origin. \\
+\code{xdap:retention} & \texttt{Retention} (struct) & 0..1 &
+  See below.  Absence means \textbf{keep}. \\
+\hline
+\end{longtable}}
+
+In practice a typeset revision always carries \code{xdap:origin} =
+\texttt{built}, because the other two values describe revisions that no
+\LaTeX\ run produced.  They are in the closed set anyway, so that a consumer
+reading an inherited packet is not surprised by a value it cannot name.
+
+\subsection{Retention}
+
+\paragraph{One period, and which one}~
+
+A platform may declare several retention periods for one build --- the
+artefact, the evidence about it, and any signature appearance.  \code{xdap:retention} carries
+\textbf{one}, and it is the \emph{artefact's}.
+
+That is a boundary rather than a shortfall.  XMP sits inside the document
+and can only speak about the document; a period governing the platform's
+evidence store or a stored appearance is a statement about material the
+reader of this file does not have and cannot check.  Putting it here would
+be the metadata describing somebody else's shelf.
+
+A producer \textsc{must} therefore project the artefact's period and
+\textsc{must not} project the others.  Where they differ, the manifest is
+where the difference lives.
+
+The decision this projects is already taken and is not reopened here: an
+\EDT declares how long its artefacts and their evidence are kept, in its own
+declaration, and the period is stamped into the manifest at build
+time.  The period belongs to the document type rather than to the platform,
+it is declared where the rest of the document's contract is declared, and it
+survives the platform because it lives in a repository.  A declaration with
+no retention block means \textbf{keep}.
+
+\paragraph{Value type: \texttt{xdap:Retention}}~
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.26\linewidth}>{\RaggedRight\arraybackslash}p{0.17\linewidth}>{\RaggedRight\arraybackslash}p{0.09\linewidth}>{\RaggedRight\arraybackslash}p{0.39\linewidth}@{}}
+\hline
+\textbf{Field} & \textbf{Type} & \textbf{Req.} & \textbf{Meaning} \\
+\hline
+\code{xdap:policy} & Text & yes &
+  Identifier of the retention rule applied. \\
+\code{xdap:policySource} & Text & yes &
+  Where it is declared, pinned: \texttt{<edtRef>@<commit>}, the \EDT\
+  reference as \code{xdp:edtRef} spells it and the full commit id.  Without
+  the commit the statement is unfalsifiable.  Not a URI: a repository address
+  says less than the \EDT\ name and would put the address of a source server
+  in every copy. \\
+\code{xdap:trigger} & Closed Choice of Text & yes &
+  \texttt{creation}, \texttt{event}, \texttt{permanent},
+  \texttt{undeclared}. \\
+\code{xdap:triggerEvent} & Text & cond. &
+  Required when \code{xdap:trigger} is \texttt{event}; names the event,
+  e.g. \texttt{contract-end}. \\
+\code{xdap:triggerDate} & Date & no &
+  When the trigger occurred.  \textbf{Absent when it has not occurred yet},
+  which is the normal state of an event-triggered document at the moment it
+  is produced. \\
+\code{xdap:period} & Text & cond. &
+  ISO~8601 duration (\texttt{P7Y}).  Required unless
+  \code{xdap:trigger} is \texttt{permanent} or \texttt{undeclared}, where
+  it \textsc{must} be absent. \\
+\code{xdap:dispositionDate} & Date & cond. &
+  \code{xdap:triggerDate} plus \code{xdap:period}.  \textsc{must} be
+  present exactly when both of those are, and \textsc{must} be absent
+  otherwise.
+  \emph{In practice this is vacuous for anything a typesetting run writes},
+  and the reason is the arithmetic of \emph{And a document cannot describe its
+  own signature} above: a creation trigger's date is the moment the artefact
+  came into being, and this metadata is fixed before the artefact exists.  A
+  producer that supplies a trigger date is one that learned it elsewhere ---
+  an ingest, or an event recorded long afterwards --- and only such a producer
+  can satisfy this rule. \\
+\code{xdap:dispositionAction} & Closed Choice of Text & no &
+  \texttt{review}, \texttt{destroy}, \texttt{transfer}, \texttt{none}. \\
+\code{xdap:legalHold} & Boolean & no &
+  \texttt{True} suspends disposition.  When true a consumer \textsc{must}
+  ignore \code{xdap:dispositionDate} entirely. \\
+\code{xdap:calculatedAt} & Date & cond. &
+  When the disposition date was computed.  Required whenever
+  \code{xdap:dispositionDate} is present: it is the age of the statement,
+  and a reader needs it to know how much to trust it. \\
+\code{xdap:authority} & URI & yes &
+  The archive record that decides.  Normally the same value as
+  \code{xdap:archiveRecord}; separate because a future
+  organisation-level register may take over. \\
+\hline
+\end{longtable}}
+
+\paragraph{The rule that matters}~
+
+\code{xdap:dispositionDate} is \textbf{descriptive}.  It \textsc{must not}
+be the sole authority for destroying a record.  Destruction \textsc{must} be
+authorised against \code{xdap:authority}, re-evaluated at the time of
+destruction.  A calculated date sitting in a PDF is a convenience for
+planning and an invitation to a scripted deletion, and the second use is
+the one that ends careers.
+
+Five cases the model \textsc{must} represent, and does:
+
+\begin{description}
+  \item[The trigger has not happened.]  \code{xdap:trigger} is
+        \texttt{event}, \code{xdap:triggerEvent} names it, and both
+        \code{xdap:triggerDate} and \code{xdap:dispositionDate} are
+        absent.  This is not missing data; it is the answer.
+  \item[The policy changes.]  The block is stamped at build time and the file
+        cannot be rewritten.  It becomes \emph{stale-by-design} and the
+        consumer re-derives from \code{xdap:authority}.  Reading the
+        period back from the template later would make retention depend on a
+        declaration that has since changed, which is exactly the class of
+        mistake the pinning discipline exists to prevent.
+  \item[Permanent retention.]  \code{xdap:trigger} is \texttt{permanent};
+        no period, no disposition date, ever.  A consumer \textsc{must not}
+        synthesise one.
+  \item[Legal hold.]  \code{xdap:legalHold} is \texttt{True} at build
+        time.  A hold imposed \emph{after} the build cannot appear in the
+        file at all, which is a second and independent reason the file may
+        never be the authority.
+  \item[Recalculation after the event.]  The trigger occurring does not
+        modify the PDF.  It updates the archive record, and it \textsc{may}
+        produce a new revision.  A file whose trigger had not yet occurred
+        carries no disposition date permanently, and that is correct.
+\end{description}
+
+Retention applies to the \emph{chain}, and the longest period wins: an
+ancestor is kept as long as anything that supersedes it.  Deleting an
+ancestor while a descendant is still retained would break the provenance the
+descendant exists to carry --- a signed contract whose unsigned original has
+been tidied away is a worse position than never having had the original.
+This is a property of the archive, not of the file, and no XMP property
+expresses it: a revision cannot know what supersedes it.
+
+\subsection{Properties deliberately not introduced}
+
+A specification is as much what it refuses.  Each of these was considered and
+rejected, and the reason is recorded so the question is settled rather than
+reopened.
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.30\linewidth}>{\RaggedRight\arraybackslash}p{0.64\linewidth}@{}}
+\hline
+\textbf{Candidate} & \textbf{Why not} \\
+\hline
+\code{xdp:signatureStatus},
+\code{xdp:signed} &
+  Proves nothing, reads as though it does.  And arithmetically impossible: a
+  file cannot describe a signature that does not exist when its metadata is
+  written. \\
+\code{xdp:certificate}, \code{xdp:ocsp},
+\code{xdp:crl}, \code{xdp:cms} &
+  Cryptographic material belongs in the signature structures and the DSS.
+  Forbidden outright. \\
+\code{xdp:harnessVerdict} &
+  A statement about the finished bytes cannot be among them.  The verdict
+  lives in the manifest, where it is also honest about which validator
+  version produced it. \\
+\code{xdp:artefactDigest} &
+  Same reason, more obviously. \\
+\code{xdp:conformanceTarget} &
+  \code{pdfaid:*} and \code{pdfd:declarations} already carry the
+  producer's conformance claim, and a second one would eventually
+  disagree. \\
+\code{xdp:records} &
+  A reference to a record about a person ties every copy of the document to
+  that person, and the PDF circulates.  Values bound into the payload are
+  covered by \code{xdp:payloadDigest}, other data by
+  \code{xdp:inputDigest}; which records were used is in the manifest. \\
+\code{xdp:approver} &
+  Approval has a home in the signature structures.  See \emph{Author, owner,
+  approver}. \\
+\code{xdp:title}, \code{xdp:date},
+\code{xdp:author} &
+  \code{dc:} has all three. \\
+\code{xdp:documentId},
+\code{xdp:revisionId} &
+  \code{xmpMM:DocumentID} and \code{xmpMM:InstanceID} are these
+  properties.  This specification fixes their meaning instead of shadowing
+  them.  \code{xdp:inputDigest} is a different thing: it identifies inputs,
+  not an instance. \\
+\code{xdp:supersedes} &
+  \code{xmpMM:DerivedFrom} is this property. \\
+\code{xdap:currentRevision} &
+  A forward link is impossible: an artefact at \texttt{0444} whose digest is
+  in its own manifest can never be told that a successor exists. \\
+\code{xdap:revisionNumber} &
+  Derived from position in the chain and never assigned, so that two builds
+  completing at the same instant cannot collide over it. \\
+\code{xdp:packetDigest} &
+  A digest over the XMP packet itself.  Unsafe --- see
+  \emph{Order of creation}. \\
+\hline
+\end{longtable}}
+
+\subsection{Order of creation, and what it buys}
+
+The order is part of the design and is normative:
+
+\begin{enumerate}
+  \item Resolve and pin every input: \EDT commit, portfolio commit,
+        branding tree, records, context, toolchain image.
+  \item Digest every input, and every source document, and validate any
+        signature on a source document.  All observations are now made and
+        stamped.
+  \item Construct the complete XMP property set.  Every value is fixed at
+        this point; nothing later may add one.
+  \item Compile.  The metadata stream is written into the PDF.
+  \item Validate the finished bytes.  The verdict is recorded \emph{beside}
+        the artefact, never in it.
+  \item Sign.  The signature's byte range covers the metadata stream.
+\end{enumerate}
+
+\paragraph{What ``the signature covers the metadata'' does and does not mean}~
+
+It means an alteration after signing is detectable.  It does \emph{not} mean
+the metadata is the metadata the typesetter wrote.
+
+A signer may rewrite the packet and then sign what it has rewritten.  Certifying
+and approving are two such steps, and each may re-serialise: moving a value
+such as \code{pdfaid:part} from an element to an attribute is valid
+ISO~16684-1.  A producer that assumes its own element form survives is wrong
+from the first such step onwards.
+
+Three requirements follow, and the first is why
+\code{xdp:packetDigest} does not exist:
+
+\begin{itemize}
+  \item No part of this specification \textsc{may} depend on the packet
+        surviving byte for byte.  No digest over the packet, no canonical
+        serialisation, no byte offset, no property whose value is computed
+        from the packet's own bytes.  Integrity over the metadata comes from
+        the signed byte range of the PDF, and from nowhere else.
+  \item A consumer \textsc{must} parse the packet as XMP/RDF and
+        \textsc{must not} match on serialisation --- not on element order,
+        not on prefix choice, not on whitespace, not on whether a struct is
+        written with \texttt{rdf:parseType="Resource"} or as a nested
+        \texttt{rdf:Description}.
+  \item Determinism claims (below) are claims about the \emph{producer's
+        output}, asserted before signing.  They \textsc{must not} be restated
+        as claims about a distributed file.
+\end{itemize}
+
+\paragraph{The cost of changing metadata after signing}~
+
+There is no in-place edit.  A change requires an incremental update carrying
+a new metadata stream, and then:
+
+\begin{itemize}
+  \item every PAdES validator reports the document as modified after signing,
+        because it is;
+  \item a \emph{deliberate} metadata edit --- somebody opening the file and
+        changing what it says about itself --- breaks a certification
+        signature over revision~0 with \texttt{/DocMDP} \texttt{P=2}, and
+        \textsc{must} be assumed to.  A signer that overwrites the
+        \texttt{/Metadata} stream in the incremental update of its own
+        approval signature is not such an edit: that update is part of
+        signing;
+  \item the bytes are different, so the digest in the manifest no longer
+        matches, so it is a different artefact.
+\end{itemize}
+
+Which is the correct outcome and is the whole point: changing what a document
+says about itself is not an edit, it is a new revision, with a new digest and
+a new place in the chain.  A specification that made it cheap would be
+describing an archive that could have been altered all along.
+
+\subsection{PDF/A: what version four actually requires}
+
+This section assumes a producer that declares PDF/A-4f, and PDF/A-4 is not
+PDF/A-1, -2 or -3.  The difference decides whether this specification needs an
+extension schema, so it was established rather than assumed.
+
+\paragraph{Established how}~
+
+By reading the validator's own rule sets, which are the machine-readable form
+of the standards' requirements.
+Against veraPDF's published profiles:
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.22\linewidth}>{\RaggedRight\arraybackslash}p{0.14\linewidth}>{\RaggedRight\arraybackslash}p{0.56\linewidth}@{}}
+\hline
+\textbf{Profile} & \textbf{Rules} & \textbf{Rules about extension schemas} \\
+\hline
+PDF/A-2b  & 144 & 22, under ISO 19005-2 \S6.6.2.3.1--6.6.2.3.3 \\
+PDF/A-4   & 109 & none \\
+PDF/A-4f  & 109 & none \\
+\hline
+\end{longtable}}
+
+In PDF/A-2b, \S6.6.2.3.1 requires that every property use a predefined schema
+\emph{or an extension schema}, and \S6.6.2.3.3 spells out sixteen rules for
+how that extension schema must be written.  In PDF/A-4 and PDF/A-4f none of
+that survives.  The only rule in either profile that mentions an extension
+schema at all is \S6.7.3, which is the PDF/A Identification schema itself and
+has nothing to do with custom metadata.
+
+What PDF/A-4 does require of XMP is \S6.7.2.1: a \texttt{/Metadata} stream of
+\texttt{/Type /Metadata} and \texttt{/Subtype /XML}; the packet well-formed
+as defined by ISO 16684-1; encoded UTF-8; and no \texttt{bytes} or
+\texttt{encoding} attribute in the packet header.  All four are the
+toolchain's business.
+
+\paragraph{So, plainly}~
+
+\begin{itemize}
+  \item Under PDF/A-4 and PDF/A-4f, an extension schema is \textbf{not
+        required} for the \texttt{xdp} and \texttt{xdap} namespaces.  A
+        producer \textsc{must not} treat its absence as non-conformance, and
+        \textsc{must not} add ceremony the standard dropped.
+  \item A producer \textsc{should} emit the extension-schema description
+        anyway.  Not as ceremony: it costs a few hundred bytes, and it is the
+        only machine-readable description of these namespaces that travels
+        \emph{inside} the file.  Somebody opening a 2026 artefact in 2036 has
+        nothing else.  The description is \texttt{schema/pdfa-extension-schema.xmp}.
+  \item If a document ever elects PDF/A-1, -2 or -3, the extension schema
+        becomes mandatory and the producer \textsc{must} emit it.
+  \item PDF~2.0 and PDF/A-4 \emph{recommend} that a schema description
+        conforming to ISO 16684-2 (RELAX NG) be carried as an associated file
+        with \texttt{/AFRelationship /Schema}.  A producer \textsc{may} do
+        this and \textsc{should not} by default --- see the next section for
+        what it costs.
+\end{itemize}
+
+\paragraph{Conformance after signing \textsc{must not} be assumed}~
+
+A signer may re-serialise the packet, and adds objects of its own.  A verdict on
+the built revision says nothing about the signed one.  A producer or custodian
+\textsc{must not} claim that a signed revision is PDF/A-4f unless that signed
+file itself was validated.  An unmeasured claim that a file is still PDF/A is
+the same class of error as claiming a signature is valid because the provider
+said so, and this specification refuses both for the same reason.
+
+\subsection{Associated files and embedded source material}
+
+\texttt{/AFRelationship /Source} is the natural way to carry a source
+document with the PDF that cites it.  It is also easily done wrong, and the profile matters more than it looks.
+
+\paragraph{What each profile permits}~
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.20\linewidth}>{\RaggedRight\arraybackslash}p{0.74\linewidth}@{}}
+\hline
+\textbf{Profile} & \textbf{Embedded files} \\
+\hline
+PDF/A-4 (base) & Every embedded file \textsc{must} itself conform to ISO
+  19005-1, -2 or -4 (\S6.9 t3).  A YAML payload, an XML report or a RELAX NG
+  schema is therefore \textbf{forbidden}. \\
+PDF/A-4f & That restriction is dropped, so any file type is permitted --- and
+  an \texttt{/EmbeddedFiles} name tree \textsc{must} be present (\S6.9 t5). \\
+PDF/A-4e & Engineering formats, for engineering documents.  Not this. \\
+PDF/A-3 & Permits arbitrary attachments, but then the extension schema
+  becomes mandatory again. \\
+\hline
+\end{longtable}}
+
+\paragraph{What goes wrong when it is done naively}~
+
+Embedding a file without further care fails these PDF/A-4f rules:
+
+{\small
+\begin{longtable}{@{}>{\RaggedRight\arraybackslash}p{0.24\linewidth}>{\RaggedRight\arraybackslash}p{0.70\linewidth}@{}}
+\hline
+\textbf{Rule} & \textbf{Failure} \\
+\hline
+\S6.9 t1   & attachment has no MIME type (\texttt{/Subtype}) \\
+\S6.9 t2   & attachment has no \texttt{/UF} beside \texttt{/F} \\
+\S6.9 t4   & attachment has no \texttt{/AFRelationship} \\
+\S6.3.3 t2 & the attachment's annotation carries \texttt{R} and \texttt{D}
+             beside \texttt{N} \\
+\hline
+\end{longtable}}
+
+\paragraph{Requirements}~
+
+\begin{itemize}
+  \item The default \textsc{must} be \emph{reference, not embedding}.  An
+        \code{xdp:Evidence} record refers to its subject by
+        \code{xdp:recordRef} and identifies it by \code{xdp:digest};
+        that is sufficient and costs nothing.
+  \item A producer \textsc{may} additionally embed the subject.  When it
+        does, the record \textsc{must} carry
+        \code{xdp:embeddedFileName}, whose value \textsc{must} equal the
+        \texttt{/UF} of exactly one file specification in
+        \texttt{/EmbeddedFiles}.
+  \item That file specification \textsc{must} carry a \texttt{/Subtype} MIME
+        type (\texttt{application/octet-stream} if genuinely unknown),
+        \texttt{/F} and \texttt{/UF}, and \texttt{/AFRelationship /Source}
+        --- what a naive embedding omits.  It \textsc{must
+        not} be presented through an annotation, which removes \S6.3.3 t2 by
+        construction: an attachment nobody has to click needs no appearance
+        stream.  The \LaTeX\ file-embedding interface
+        (\code{\pdffile_embed_file:nnn} with the
+        \code{l_pdffile/Filespec} dictionary) does all four.
+  \item A producer \textsc{must not} embed a non-PDF file in a document
+        declaring PDF/A-4 base.  Only \texttt{a-4f} permits it.
+  \item Embedding is \textsc{not recommended} by default for a second reason
+        that is not about conformance at all: the source document arrives
+        with its own retention obligation and its own personal data, and
+        embedding makes both travel inside a document with a different
+        retention period and a different audience.  A reference keeps the
+        obligation where it was declared.
+\end{itemize}
+
+\subsection{Determinism}
+
+Two builds with identical declared inputs \textsc{must} produce identical
+metadata --- with a named and short list of exceptions.
+
+The \emph{declared inputs} are everything that determines the output: the
+content of the \EDT\ and its included sources, the branding content, the
+payload, any other data the build reads, the context flags, the toolchain,
+and under
+\texttt{source-date-epoch} the epoch; and every value injected into the packet,
+such as the document id, the predecessor and the observation timestamps.
+Where an identifier
+is derived from them, file content and the toolchain image \textsc{must}
+enter as digests of what was actually used.  A commit id or an image tag is
+not a substitute: neither changes when the content behind it does.
+
+\paragraph{Intentionally instance-specific}~
+
+\begin{itemize}
+  \item \code{xmpMM:InstanceID}
+  \item \code{xmp:CreateDate}, \code{xmp:ModifyDate},
+        \code{xmp:MetadataDate}
+  \item \code{xdp:observedAt} on any observation made during this build
+  \item the instance component of \code{xdap:archiveRecord} and
+        \code{xdap:authority}
+\end{itemize}
+
+\paragraph{Everything else}~
+
+Every other value \textsc{must} be a pure function of declared inputs.  No
+property may read the wall clock, the hostname, the working directory, an
+environment variable outside the declared set, a random source, or the
+iteration order of an unordered collection.  \code{xdp:context} is a
+\emph{Seq} sorted by key for exactly this reason.
+
+Under \code{xdp:timestampGuarantee} = \texttt{source-date-epoch} the
+exceptions above collapse too: every one of them \textsc{must} be derived
+from the injected values, and two builds with identical declared inputs are
+then byte-identical, provided that the job name is the same, and that the
+build path is fixed or the trailer \texttt{/ID} is pinned.
+LuaHBTeX 1.24.0 (TeX Live 2026) was measured to write a different \texttt{/ID} for one source
+built in two directories, and identical bytes when it was built twice in one.
+Another job name changed the \texttt{/ID} and \code{dc:source}, and with
+injected identifiers neither \code{xmpMM:DocumentID} nor
+\code{xmpMM:InstanceID}.  The job name is no part of a document's identity and
+\textsc{must not} enter \code{xdp:inputDigest} or \code{xmpMM:InstanceID}; nor
+does a file renamed after the build become another instance.
+
+Under that guarantee \code{xmpMM:InstanceID} \textsc{must} be derived from all
+declared inputs: those \code{xdp:inputDigest} covers, the epoch, and every
+other value in the packet.  Values that themselves follow from the instance
+id, such as \code{xdap:archiveRecord}, are left out of the derivation, and so
+is \code{dc:source} where it holds the job name.  A
+repeat with the same inputs then has the same instance id, and one with
+another epoch or predecessor does not.  The build id of a reproducible build
+\textsc{must not} appear in the file; it stands in the manifest.
+
+\paragraph{The date of a reproducible build}~
+
+Under \texttt{source-date-epoch}:
+
+\begin{itemize}
+  \item The epoch \textsc{must} be the latest committer date among the commits
+        whose content entered this PDF: the \EDT, every other \EDT\ built into
+        it, pinned sources and branding, and the portfolio only if its own
+        content entered.  A portfolio that merely pins the others does not
+        count, and \code{xdp:portfolioCommit} \textsc{must} then be absent
+        under this guarantee: it would change the file with every unrelated
+        commit.  It stands in the manifest.
+  \item The XMP dates then give the date of the \emph{version}.  A consumer
+        \textsc{must not} read them as the date of the build, which is in the
+        manifest.  It cannot be in the file without ending byte-identity, so
+        for a build without an archive it is not recorded at all.
+  \item Those dates \textsc{must} be written in UTC.  The same epoch written
+        in another time zone gave other bytes (same version).
+  \item A build whose \EDT, sources, portfolio or branding content, as far as
+        it entered the PDF, is not the content of a commit has no committer
+        date to use.  It \textsc{must} be a \texttt{wall-clock} build.  Payload
+        and other data need no commit: they are declared inputs, by digest.
+  \item An observation is a declared input.  A repeat \textsc{must} inject the
+        recorded one, with its own \code{xdp:observedAt},
+        \code{xdp:observedBy} and \code{xdp:finding}.  Observing again gives
+        another instance.
+\end{itemize}
+
+The epoch does not move with the payload: two documents from one \EDT\ may
+share it, and \code{xdp:inputDigest} and \code{xmpMM:InstanceID} tell them
+apart.  A packet without \code{xdp:sourceTuple} states no guarantee, and a
+consumer \textsc{must} read it as \texttt{wall-clock}.  A date that has meaning
+in the text, such as that of an agreement, comes from the content and not
+from the epoch.
+
+\paragraph{The injection contract}~
+
+The API \textsc{must} accept every instance-specific value as an input, so a
+test can pin them:
+
+\begin{itemize}
+  \item The package \textsc{must not} read the clock itself.  It takes the
+        date the PDF management layer has already resolved, which already
+        honours \texttt{SOURCE\_DATE\_EPOCH}.
+  \item Document and instance identity \textsc{must} be injected through the
+        document properties that already exist for it ---
+        \texttt{hyperref/pdfdocumentid} and
+        \texttt{hyperref/pdfinstanceid} --- and \textsc{must not} be
+        shadowed by new keys.  Left unset, the PDF management layer derives
+        them by hashing \cs{jobname} with the title and the date
+        respectively.  That is deterministic but identifies neither a
+        document nor a typesetting run: two unrelated builds sharing a job
+        name and a title share a \code{xmpMM:DocumentID}, and two builds
+        sharing a job name and a date share a \code{xmpMM:InstanceID}
+        whatever their content.  A custodian \textsc{must} therefore always
+        inject both.
+  \item Observation timestamps \textsc{must} be injectable per record, since
+        an observation made at ingest is not made at build time.
+\end{itemize}
+
+\subsection{Producer requirements}
+
+How a producer receives the values, and what it calls them, is not part of
+this specification.  Two requirements hold for every producer.
+
+\begin{itemize}
+  \item A value containing XML-significant characters \textsc{must} be
+        escaped by the producer before it is written into the packet.
+  \item A value supplied after the packet has been written \textsc{must}
+        cause an error.  It \textsc{must not} be silently dropped, because a
+        silently dropped provenance value is worse than a missing one.
+\end{itemize}
+
+\subsection{Worked example}
+
+One document, end to end.  An organisation receives a counter-signed
+services agreement from a client, signed at an external
+platform.  The archive ingests it as a received revision.  An addendum to
+that contract is then built, citing it.  A draft of the addendum was built
+earlier the same morning and is superseded by this build.  After the build
+the platform seals the artefact.
+
+\begin{enumerate}
+  \item \textbf{Source document.}  The signed contract arrives as an upload.
+        It is untrusted input; nothing about it is believed yet.
+  \item \textbf{Ingest.}  It is written to the archive as a revision with
+        \code{xdap:origin} \texttt{received} and digested:
+        \texttt{sha256:5f2b\ldots}.  The custodian can attest custody from
+        this moment, not origin.
+  \item \textbf{Source signature validated.}  pyHanko reports a PAdES B-LT
+        signature, chain complete, revocation data present: \texttt{valid}.
+        The full report is stored beside the revision.  This finding is an
+        observation made at 09:12 on 14 August by a named tool, and it is
+        recorded as such.
+  \item \textbf{Transformation.}  The addendum \EDT is resolved at its
+        pinned commit, the payload is composed and digested, and the previous
+        draft revision is named as the predecessor.
+  \item \textbf{XMP constructed.}  Every value is now fixed.
+  \item \textbf{PDF.}  \LuaLaTeX\ writes the metadata stream.
+  \item \textbf{Harness.}  veraPDF validates the finished bytes against
+        PDF/A-4f.  The verdict goes to the manifest, not into the file.
+  \item \textbf{PAdES.}  The platform seals the artefact as a certification
+        signature.  \textbf{The packet below says nothing about that seal,
+        and that is correct} --- it was written three steps before the seal
+        existed.
+\end{enumerate}
+
+The complete fixture is \texttt{examples/xmp-provenance.rdf}; the
+\texttt{rdf:Description} below is its provenance half, with the properties
+the toolchain writes for itself (\texttt{dc:}, \texttt{pdfaid:},
+\texttt{pdfd:}) elided.  Serialisation is illustrative only: a consumer binds
+on namespace URIs and parses RDF.
+
+\begingroup
+\tiny
+\begin{verbatim}
+<rdf:Description rdf:about=""
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+  xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+  xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#"
+  xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+  xmlns:dc="http://purl.org/dc/elements/1.1/"
+  xmlns:xdp="http://ns.xerdi.com/xdp/1.0/"
+  xmlns:xdap="http://ns.xerdi.com/xdap/1.0/">
+
+ <xmp:CreateDate>2026-08-22T14:42:07+02:00</xmp:CreateDate>
+ <xmpMM:DocumentID>urn:xdap:document:20260822T101500-9f2c1a44</xmpMM:DocumentID>
+ <xmpMM:InstanceID>urn:xdap:revision:20260822T144207-4b7e0d13</xmpMM:InstanceID>
+ <xmpMM:OriginalDocumentID>urn:xdap:document:20260814T090301-1f3ac902</xmpMM:OriginalDocumentID>
+ <xmpMM:RenditionClass>default</xmpMM:RenditionClass>
+
+ <xmpMM:DerivedFrom rdf:parseType="Resource">
+  <stRef:documentID>urn:xdap:document:20260822T101500-9f2c1a44</stRef:documentID>
+  <stRef:instanceID>urn:xdap:revision:20260822T101500-9f2c1a44</stRef:instanceID>
+ </xmpMM:DerivedFrom>
+
+ <xmpMM:Ingredients>
+  <rdf:Bag>
+   <rdf:li rdf:parseType="Resource">
+    <stRef:documentID>urn:xdap:document:20260814T090301-1f3ac902</stRef:documentID>
+    <stRef:instanceID>urn:xdap:revision:20260814T090301-1f3ac902</stRef:instanceID>
+    <stRef:filePath>services-agreement.pdf</stRef:filePath>
+   </rdf:li>
+  </rdf:Bag>
+ </xmpMM:Ingredients>
+
+ <xmpMM:History>
+  <rdf:Seq>
+   <rdf:li rdf:parseType="Resource">
+    <stEvt:action>created</stEvt:action>
+    <stEvt:when>2026-08-22T14:42:07+02:00</stEvt:when>
+    <stEvt:softwareAgent>xdp-cli:r70123-4f1a9c</stEvt:softwareAgent>
+    <stEvt:instanceID>urn:xdap:revision:20260822T144207-4b7e0d13</stEvt:instanceID>
+   </rdf:li>
+  </rdf:Seq>
+ </xmpMM:History>
+
+ <dc:creator><rdf:Seq><rdf:li>Erik Nijenhuis</rdf:li></rdf:Seq></dc:creator>
+ <xdp:owner>Compliance Officer</xdp:owner>
+
+ <xdp:inputDigest rdf:parseType="Resource">
+  <xdp:algorithm>SHA-256</xdp:algorithm>
+<xdp:digestValue>5b62cedfcd253edea15dbd983f0bbf64f2565ad33b7867753d117fd317240f6f</xdp:digestValue>
+ </xdp:inputDigest>
+
+ <xdp:sourceTuple rdf:parseType="Resource">
+  <xdp:edtRef>legal/agreement-addendum</xdp:edtRef>
+  <xdp:edtCommit>a4fa4790c3d1e8b25f6047ac9e13bb2d5c8071af</xdp:edtCommit>
+  <xdp:portfolioCommit>6728215bd0a91c4437f5e2ab08d6cc19e3417f5b</xdp:portfolioCommit>
+  <xdp:brandingUrl>https://git.example.org/example/branding.git</xdp:brandingUrl>
+  <xdp:brandingCommit>09d4401f7e6b2c58a13de904fb77c2b6e0d5a318</xdp:brandingCommit>
+  <xdp:payloadDigest rdf:parseType="Resource">
+   <xdp:algorithm>SHA-256</xdp:algorithm>
+<xdp:digestValue>9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08</xdp:digestValue>
+  </xdp:payloadDigest>
+  <xdp:context>
+   <rdf:Seq><rdf:li>audience=client</rdf:li><rdf:li>draft=false</rdf:li></rdf:Seq>
+  </xdp:context>
+  <xdp:toolchain>xdp-cli@sha256:3b1f7c0a9d5e2846bb71f4c0d9a3e5f27180cc4b6e9a2d7f18305c4a6b9e17d2</xdp:toolchain>
+  <xdp:timestampGuarantee>wall-clock</xdp:timestampGuarantee>
+ </xdp:sourceTuple>
+
+ <xdp:evidence>
+  <rdf:Bag>
+   <rdf:li rdf:parseType="Resource">
+    <xdp:kind>source-document</xdp:kind>
+    <xdp:subject>urn:xdap:revision:20260814T090301-1f3ac902</xdp:subject>
+    <xdp:subjectName>services-agreement.pdf</xdp:subjectName>
+    <xdp:digest rdf:parseType="Resource">
+     <xdp:algorithm>SHA-256</xdp:algorithm>
+<xdp:digestValue>5f2b1e4c8a37d90b6e1f2c53a8d47b90ce3f1a6d258b7c04e9f3a1b6d2c58e07</xdp:digestValue>
+    </xdp:digest>
+    <xdp:observedAt>2026-08-14T09:03:01+02:00</xdp:observedAt>
+    <xdp:observedBy>xdap-api 1.4.0</xdp:observedBy>
+    <xdp:recordRef>https://archive.example.org/v1/documents/20260814T090301-1f3ac902</xdp:recordRef>
+   </rdf:li>
+   <rdf:li rdf:parseType="Resource">
+    <xdp:kind>source-signature</xdp:kind>
+    <xdp:subject>urn:xdap:revision:20260814T090301-1f3ac902</xdp:subject>
+    <xdp:subjectName>Signature of the client</xdp:subjectName>
+    <xdp:digest rdf:parseType="Resource">
+     <xdp:algorithm>SHA-256</xdp:algorithm>
+<xdp:digestValue>5f2b1e4c8a37d90b6e1f2c53a8d47b90ce3f1a6d258b7c04e9f3a1b6d2c58e07</xdp:digestValue>
+    </xdp:digest>
+    <xdp:observedAt>2026-08-14T09:12:44+02:00</xdp:observedAt>
+    <xdp:observedBy>pyhanko 0.32.0</xdp:observedBy>
+    <xdp:finding>valid</xdp:finding>
+    <xdp:findingProfile>PAdES B-LT</xdp:findingProfile>
+    <xdp:findingDetail>Chain complete; revocation data present at validation time.</xdp:findingDetail>
+    <xdp:findingReport>https://archive.example.org/v1/validations/8c1d47f2</xdp:findingReport>
+    <xdp:verificationKeyId>3AA5C34371567BD2FE9A4DBE6E1B4F87C0D25E93</xdp:verificationKeyId>
+    <xdp:verificationKeyRef>https://example.org/keys/</xdp:verificationKeyRef>
+    <xdp:recordRef>https://archive.example.org/v1/documents/20260814T090301-1f3ac902</xdp:recordRef>
+   </rdf:li>
+  </rdf:Bag>
+ </xdp:evidence>
+
+ <xdap:archiveRecord>https://archive.example.org/v1/documents/20260822T144207-4b7e0d13/manifest.json</xdap:archiveRecord>
+ <xdap:custodian>Example Organisation</xdap:custodian>
+ <xdap:custodianContact>
+  <rdf:Bag><rdf:li>mailto:archive@example.org</rdf:li><rdf:li>https://example.org/archive/</rdf:li></rdf:Bag>
+ </xdap:custodianContact>
+ <xdap:origin>built</xdap:origin>
+ <xdap:retention rdf:parseType="Resource">
+  <xdap:policy>example/legal/agreement</xdap:policy>
+  <xdap:policySource>legal/agreement-addendum@a4fa4790c3d1e8b25f6047ac9e13bb2d5c8071af</xdap:policySource>
+  <xdap:trigger>event</xdap:trigger>
+  <xdap:triggerEvent>contract-end</xdap:triggerEvent>
+  <xdap:period>P7Y</xdap:period>
+  <xdap:dispositionAction>review</xdap:dispositionAction>
+  <xdap:legalHold>False</xdap:legalHold>
+  <xdap:authority>https://archive.example.org/v1/documents/20260822T144207-4b7e0d13/manifest.json</xdap:authority>
+ </xdap:retention>
+
+</rdf:Description>
+\end{verbatim}
+\endgroup
+
+\paragraph{What to notice}~
+
+\begin{itemize}
+  \item There is no \code{xdap:triggerDate} and no
+        \code{xdap:dispositionDate}.  The contract has not ended.  The
+        document will never carry a disposition date, because it can never be
+        rewritten, and that is the honest state rather than a gap.
+  \item The two evidence records share a digest, because both observe the
+        same bytes.  One reports \emph{these are the bytes we received}, the
+        other \emph{the signature on those bytes checked out on 14 August}.
+        Neither says anything about today.
+  \item \code{xdp:findingReport} and \code{xdp:recordRef} carry URIs.
+        Neither carries a certificate, a CMS blob or an OCSP response, and an
+        implementation that adds one has broken the specification.
+  \item \code{xmpMM:DerivedFrom} names the superseded draft.  Nothing
+        names the seal that was applied afterwards, and nothing ever will.
+\end{itemize}
+
+\subsection{Conformance summary}
+
+A producer conforms to this specification if:
+
+\begin{enumerate}
+  \item every value it writes is derived from a record it holds, and none is
+        separately authored;
+  \item it emits no \texttt{xdap} property without
+        \code{xdap:archiveRecord};
+  \item it writes no cryptographic material into any property;
+  \item every \code{xdp:Evidence} record carries
+        \code{xdp:recordRef}, \code{xdp:observedAt},
+        \code{xdp:observedBy} and \code{xdp:digest};
+  \item every value except the named instance-specific ones is a function of
+        declared inputs, and all of them are injectable;
+  \item under \texttt{source-date-epoch} it derives
+        \code{xmpMM:InstanceID} from the complete set of declared inputs and
+        writes no build id into the file, takes the epoch from the latest
+        commit used, and writes the dates in UTC;
+  \item it writes no \code{xdp:sourceTuple} for content that is not the
+        content of the commits it names;
+  \item it constructs the complete property set before compilation and
+        refuses a late addition;
+  \item it embeds a source file only under a profile that permits it, with
+        \texttt{/Subtype}, \texttt{/F}, \texttt{/UF} and
+        \texttt{/AFRelationship}, and without an annotation.
+\end{enumerate}
+
+A consumer conforms if it parses the packet as RDF rather than as text,
+treats every finding as an observation stamped with its observer, resolves
+\code{xdap:authority} before acting on retention, and never reports a
+signature as valid on the strength of anything in here.
+
+\subsection{Open questions}
+
+\begin{itemize}
+  \item Whether the extension-schema description should be emitted
+        unconditionally or only when a document elects a profile that
+        requires it.  This specification says \emph{should, unconditionally};
+        the counter-argument is bytes in every artefact for a description
+        nobody has asked for.
+  \item Whether \code{xdp:owner} should be a \texttt{Seq ProperName}
+        rather than a single \texttt{ProperName}.  Document control assigns
+        one owner; co-ownership is a governance smell.  Specified as one, and
+        widening it later is compatible.
+  \item Where an ISO 16684-2 RELAX NG description would live if it is ever
+        wanted.  It is a \textsc{may} here and deliberately not built.
+\end{itemize}
+

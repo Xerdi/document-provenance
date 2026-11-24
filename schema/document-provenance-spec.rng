@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Document Provenance Specification (Xerdi), 1.0 draft 1: RELAX NG schema for the xdp and xdap
+  properties in an XMP packet.
+
+  Scope.  This validates the packet in the element form the specification's
+  example uses: one top-level rdf:Description, every property an element,
+  every struct written with rdf:parseType="Resource" or as a nested
+  rdf:Description.  RDF permits other serialisations of the same data (simple
+  values as attributes, several rdf:Description elements); normalise to the
+  element form before validating.  It is not a schema in the sense of
+  ISO 16684-2 and does not claim to be.
+
+  Properties outside the xdp and xdap namespaces are accepted unchecked.
+
+  It checks the cardinalities, closed vocabularies and the conditional rules
+  of the tables in the specification: finding per kind, sourceDateEpoch
+  exactly with source-date-epoch, period and dispositionDate per trigger,
+  calculatedAt with dispositionDate, and no xdap property without
+  archiveRecord, custodian and origin.  It does not check what only a reader
+  with the archive can check.
+
+  SPDX-License-Identifier: 0BSD (see LICENSE-CODE).  Copy and modify freely,
+  no attribution required; this includes copying it into a produced PDF.
+-->
+<grammar xmlns="http://relaxng.org/ns/structure/1.0"
+         xmlns:x="adobe:ns:meta/"
+         xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:xdp="http://ns.xerdi.com/xdp/1.0/"
+         xmlns:xdap="http://ns.xerdi.com/xdap/1.0/"
+         datatypeLibrary="http://www.w3.org/2001/XMLSchema-datatypes">
+
+  <start>
+    <element name="x:xmpmeta">
+      <zeroOrMore><ref name="anyAttribute"/></zeroOrMore>
+      <element name="rdf:RDF">
+        <element name="rdf:Description">
+          <zeroOrMore><ref name="anyAttribute"/></zeroOrMore>
+          <interleave>
+            <ref name="xdpProperties"/>
+            <ref name="xdapProperties"/>
+            <zeroOrMore><ref name="foreignProperty"/></zeroOrMore>
+          </interleave>
+        </element>
+      </element>
+    </element>
+  </start>
+
+  <!-- ===== Generic ===== -->
+
+  <define name="anyAttribute">
+    <attribute><anyName/><text/></attribute>
+  </define>
+
+  <define name="anyContent">
+    <zeroOrMore>
+      <choice>
+        <ref name="anyAttribute"/>
+        <text/>
+        <element><anyName/><ref name="anyContent"/></element>
+      </choice>
+    </zeroOrMore>
+  </define>
+
+  <define name="foreignProperty">
+    <element>
+      <anyName>
+        <except>
+          <nsName ns="http://ns.xerdi.com/xdp/1.0/"/>
+          <nsName ns="http://ns.xerdi.com/xdap/1.0/"/>
+        </except>
+      </anyName>
+      <ref name="anyContent"/>
+    </element>
+  </define>
+
+  <define name="text"><data type="string"/></define>
+  <define name="uri"><data type="anyURI"/></define>
+  <define name="integer"><data type="integer"/></define>
+  <define name="boolean">
+    <choice><value>True</value><value>False</value></choice>
+  </define>
+  <!-- XMP Date: YYYY[-MM[-DD[Thh:mm[:ss[.s+]]TZD]]] -->
+  <define name="date">
+    <data type="string">
+      <param name="pattern">\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+\-]\d{2}:\d{2}))?)?)?</param>
+    </data>
+  </define>
+  <define name="commit">
+    <data type="string"><param name="pattern">[0-9a-f]{40}</param></data>
+  </define>
+
+  <define name="seqText">
+    <element name="rdf:Seq">
+      <zeroOrMore><element name="rdf:li"><ref name="text"/></element></zeroOrMore>
+    </element>
+  </define>
+
+  <!-- ===== xdp ===== -->
+
+  <define name="xdpProperties">
+    <interleave>
+      <optional>
+        <element name="xdp:sourceTuple">
+          <ref name="SourceTuple.struct"/>
+        </element>
+      </optional>
+      <optional>
+        <element name="xdp:inputDigest"><ref name="Digest.struct"/></element>
+      </optional>
+      <optional>
+        <element name="xdp:evidence">
+          <element name="rdf:Bag">
+            <zeroOrMore>
+              <element name="rdf:li"><ref name="Evidence.struct"/></element>
+            </zeroOrMore>
+          </element>
+        </element>
+      </optional>
+      <optional>
+        <element name="xdp:owner"><ref name="text"/></element>
+      </optional>
+    </interleave>
+  </define>
+
+  <!-- Every struct below is either parseType="Resource" on the property
+       element or a nested rdf:Description; the fields are the same. -->
+  <define name="Digest.struct">
+    <choice>
+      <group>
+        <attribute name="rdf:parseType"><value>Resource</value></attribute>
+        <ref name="Digest.fields"/>
+      </group>
+      <element name="rdf:Description"><ref name="Digest.fields"/></element>
+    </choice>
+  </define>
+  <define name="Digest.fields">
+    <interleave>
+      <element name="xdp:algorithm">
+        <choice><value>SHA-256</value><value>SHA-384</value><value>SHA-512</value></choice>
+      </element>
+      <element name="xdp:digestValue">
+        <!-- Full length is 64, 96 or 128 for the three algorithms; that the
+             length matches the algorithm is not checked here. -->
+        <data type="string"><param name="pattern">[0-9a-f]{64}|[0-9a-f]{96}|[0-9a-f]{128}</param></data>
+      </element>
+    </interleave>
+  </define>
+
+  <!-- git's object id of a commit: only in a source-commit evidence record,
+       and there always. -->
+  <define name="CommitDigest.struct">
+    <choice>
+      <group>
+        <attribute name="rdf:parseType"><value>Resource</value></attribute>
+        <ref name="CommitDigest.fields"/>
+      </group>
+      <element name="rdf:Description"><ref name="CommitDigest.fields"/></element>
+    </choice>
+  </define>
+  <define name="CommitDigest.fields">
+    <choice>
+      <interleave>
+        <element name="xdp:algorithm"><value>git-sha1</value></element>
+        <element name="xdp:digestValue">
+          <data type="string"><param name="pattern">[0-9a-f]{40}</param></data>
+        </element>
+      </interleave>
+      <interleave>
+        <element name="xdp:algorithm"><value>git-sha256</value></element>
+        <element name="xdp:digestValue">
+          <data type="string"><param name="pattern">[0-9a-f]{64}</param></data>
+        </element>
+      </interleave>
+    </choice>
+  </define>
+
+  <define name="SourceTuple.struct">
+    <choice>
+      <group>
+        <attribute name="rdf:parseType"><value>Resource</value></attribute>
+        <ref name="SourceTuple.fields"/>
+      </group>
+      <element name="rdf:Description"><ref name="SourceTuple.fields"/></element>
+    </choice>
+  </define>
+  <define name="SourceTuple.fields">
+    <interleave>
+      <element name="xdp:edtRef"><ref name="text"/></element>
+      <element name="xdp:edtCommit"><ref name="commit"/></element>
+      <optional><element name="xdp:portfolioCommit"><ref name="commit"/></element></optional>
+      <optional><element name="xdp:brandingUrl"><ref name="uri"/></element></optional>
+      <optional><element name="xdp:brandingCommit"><ref name="commit"/></element></optional>
+      <optional><element name="xdp:payloadDigest"><ref name="Digest.struct"/></element></optional>
+      <optional><element name="xdp:context"><ref name="seqText"/></element></optional>
+      <element name="xdp:toolchain"><ref name="text"/></element>
+      <choice>
+        <element name="xdp:timestampGuarantee"><value>wall-clock</value></element>
+        <interleave>
+          <element name="xdp:timestampGuarantee"><value>source-date-epoch</value></element>
+          <element name="xdp:sourceDateEpoch"><ref name="integer"/></element>
+        </interleave>
+      </choice>
+    </interleave>
+  </define>
+
+  <define name="Evidence.struct">
+    <choice>
+      <group>
+        <attribute name="rdf:parseType"><value>Resource</value></attribute>
+        <ref name="Evidence.fields"/>
+      </group>
+      <element name="rdf:Description"><ref name="Evidence.fields"/></element>
+    </choice>
+  </define>
+  <define name="Evidence.fields">
+    <ref name="Evidence.kindAndFinding"/>
+  </define>
+
+  <define name="Evidence.common">
+    <interleave>
+      <element name="xdp:subject"><ref name="uri"/></element>
+      <optional><element name="xdp:subjectName"><ref name="text"/></element></optional>
+      <optional><element name="xdp:embeddedFileName"><ref name="text"/></element></optional>
+      <element name="xdp:observedAt"><ref name="date"/></element>
+      <element name="xdp:observedBy"><ref name="text"/></element>
+      <optional><element name="xdp:findingProfile"><ref name="text"/></element></optional>
+      <optional><element name="xdp:findingDetail"><ref name="text"/></element></optional>
+      <optional><element name="xdp:findingReport"><ref name="uri"/></element></optional>
+      <optional><element name="xdp:verificationKeyId"><ref name="text"/></element></optional>
+      <optional><element name="xdp:verificationKeyRef"><ref name="uri"/></element></optional>
+      <element name="xdp:recordRef"><ref name="uri"/></element>
+    </interleave>
+  </define>
+  <!-- The finding vocabulary is per kind, and the two must not be mixed. -->
+  <define name="Evidence.kindAndFinding">
+    <choice>
+      <interleave>
+        <element name="xdp:kind"><value>source-signature</value></element>
+        <element name="xdp:digest"><ref name="Digest.struct"/></element>
+        <ref name="Evidence.common"/>
+        <element name="xdp:finding">
+          <choice>
+            <value>valid</value><value>indeterminate</value>
+            <value>invalid</value><value>not-run</value>
+          </choice>
+        </element>
+      </interleave>
+      <interleave>
+        <element name="xdp:kind"><value>source-commit</value></element>
+        <element name="xdp:digest"><ref name="CommitDigest.struct"/></element>
+        <ref name="Evidence.common"/>
+        <element name="xdp:finding">
+          <choice>
+            <value>verified</value><value>bad</value><value>revoked-key</value>
+            <value>expired-signature</value><value>expired-key</value>
+            <value>unverifiable</value><value>unknown-signer</value>
+            <value>unsigned</value>
+          </choice>
+        </element>
+      </interleave>
+      <interleave>
+        <element name="xdp:kind">
+          <choice>
+            <value>source-document</value><value>predecessor-artefact</value>
+            <value>attachment</value>
+          </choice>
+        </element>
+        <element name="xdp:digest"><ref name="Digest.struct"/></element>
+        <ref name="Evidence.common"/>
+      </interleave>
+    </choice>
+  </define>
+
+  <!-- ===== xdap ===== -->
+
+  <!-- No xdap property without archiveRecord; custodian and origin have
+       cardinality 1 whenever the namespace is used. -->
+  <define name="xdapProperties">
+    <optional>
+      <interleave>
+        <element name="xdap:archiveRecord">
+          <data type="anyURI"><param name="pattern">https://.+</param></data>
+        </element>
+        <element name="xdap:custodian"><ref name="text"/></element>
+        <optional>
+          <element name="xdap:custodianContact">
+            <element name="rdf:Bag">
+              <oneOrMore><element name="rdf:li"><ref name="uri"/></element></oneOrMore>
+            </element>
+          </element>
+        </optional>
+        <element name="xdap:origin">
+          <choice><value>built</value><value>signed-here</value><value>received</value></choice>
+        </element>
+        <optional>
+          <element name="xdap:retention"><ref name="Retention.struct"/></element>
+        </optional>
+      </interleave>
+    </optional>
+  </define>
+
+  <define name="Retention.struct">
+    <choice>
+      <group>
+        <attribute name="rdf:parseType"><value>Resource</value></attribute>
+        <ref name="Retention.fields"/>
+      </group>
+      <element name="rdf:Description"><ref name="Retention.fields"/></element>
+    </choice>
+  </define>
+  <define name="Retention.fields">
+    <interleave>
+      <element name="xdap:policy"><ref name="text"/></element>
+      <!-- <edtRef>@<full commit id> -->
+      <element name="xdap:policySource">
+        <data type="string"><param name="pattern">[^@\s]+@[0-9a-f]{40}</param></data>
+      </element>
+      <ref name="Retention.trigger"/>
+      <optional>
+        <element name="xdap:dispositionAction">
+          <choice><value>review</value><value>destroy</value><value>transfer</value><value>none</value></choice>
+        </element>
+      </optional>
+      <optional><element name="xdap:legalHold"><ref name="boolean"/></element></optional>
+      <element name="xdap:authority"><ref name="uri"/></element>
+    </interleave>
+  </define>
+
+  <!-- trigger decides period; triggerDate and period together decide
+       dispositionDate, which brings calculatedAt with it. -->
+  <define name="Retention.trigger">
+    <choice>
+      <interleave>
+        <element name="xdap:trigger">
+          <choice><value>permanent</value><value>undeclared</value></choice>
+        </element>
+        <optional><element name="xdap:triggerDate"><ref name="date"/></element></optional>
+      </interleave>
+      <interleave>
+        <element name="xdap:trigger"><value>creation</value></element>
+        <ref name="Retention.periodAndDisposition"/>
+      </interleave>
+      <interleave>
+        <element name="xdap:trigger"><value>event</value></element>
+        <element name="xdap:triggerEvent"><ref name="text"/></element>
+        <ref name="Retention.periodAndDisposition"/>
+      </interleave>
+    </choice>
+  </define>
+  <define name="Retention.periodAndDisposition">
+    <interleave>
+      <element name="xdap:period">
+        <data type="duration"/>
+      </element>
+      <optional>
+        <interleave>
+          <element name="xdap:triggerDate"><ref name="date"/></element>
+          <element name="xdap:dispositionDate"><ref name="date"/></element>
+          <element name="xdap:calculatedAt"><ref name="date"/></element>
+        </interleave>
+      </optional>
+    </interleave>
+  </define>
+</grammar>

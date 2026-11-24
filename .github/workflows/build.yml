@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: 0BSD (see LICENSE-CODE)
+name: build
+
+# Every push to main, every pull request and every tag runs the schema tests
+# and builds the PDF.  A tag v* also publishes a GitHub release with the PDF
+# and the schema files; a tag containing -draft (v1.0-draft.1) becomes a
+# pre-release.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+env:
+  # The document class.  Public, but Xerdi-branded and without an open
+  # licence; pinned so that a change there cannot change a release here.
+  PACKAGING_REF: d612b48
+  # The Xerdi wordmark font (SIL OFL), from Google Fonts, pinned by commit and
+  # by digest.
+  RIGHTEOUS_URL: https://raw.githubusercontent.com/google/fonts/90abd17b4f97671435798b6147b698aa9087612f/ofl/righteous/Righteous-Regular.ttf
+  RIGHTEOUS_SHA256: 2ffb3fe5c27d7e6571210b800448c4e234e651b46c6b4426c1bb567e5341348a
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: texlive/texlive:latest
+    steps:
+      # The whole history: gitinfo-lua prints the commit in the footer.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Xerdi/texmf-packaging
+          ref: ${{ env.PACKAGING_REF }}
+          path: .packaging
+
+      - name: Tools and fonts
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            fonts-liberation libxml2-utils poppler-utils python3 curl ca-certificates
+          mkdir -p /usr/local/share/fonts/righteous
+          curl -sSfL -o /usr/local/share/fonts/righteous/Righteous-Regular.ttf "$RIGHTEOUS_URL"
+          echo "$RIGHTEOUS_SHA256  /usr/local/share/fonts/righteous/Righteous-Regular.ttf" | sha256sum -c -
+          fc-cache -f
+          # The checkout belongs to another user than the container's root.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Schema tests
+        run: make check
+
+      - name: PDF
+        run: make PACKAGING="$GITHUB_WORKSPACE/.packaging"
+
+      - name: Footer names this commit
+        run: |
+          rev=$(git rev-parse --short HEAD)
+          pdftotext -f 2 -l 2 document-provenance-spec.pdf - | grep -q "Rev. $rev"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: document-provenance-spec
+          path: |
+            document-provenance-spec.pdf
+            schema/document-provenance-spec.rng
+            schema/pdfa-extension-schema.xmp
+            examples/xmp-provenance.rdf
+
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: document-provenance-spec.log
+
+  release:
+    # Separate from build, so that only this job can write to the repository,
+    # and only for a tag.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: document-provenance-spec
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in *-draft*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$TAG" $pre --repo "$GITHUB_REPOSITORY" \
+            --title "Document Provenance Specification $TAG" --verify-tag \
+            --notes "Built from $(echo "$GITHUB_SHA" | cut -c1-7)." \
+            document-provenance-spec.pdf \
+            schema/document-provenance-spec.rng \
+            schema/pdfa-extension-schema.xmp \
+            examples/xmp-provenance.rdf

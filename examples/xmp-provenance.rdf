@@ -1,0 +1,197 @@
+<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<!--
+  Reference fixture for the Document Provenance Specification (Xerdi),
+  1.0 draft 1.
+
+  This is the packet a build of the worked example in that specification would
+  produce: an addendum to a received, externally signed contract, superseding
+  a draft built earlier the same morning.
+
+  Two things it deliberately does NOT contain, and an implementation that adds
+  either has broken the specification:
+
+    * anything about the seal the platform applied to this artefact AFTER the
+      metadata was written; a file cannot describe a signature that does not
+      exist when its metadata is fixed;
+    * any cryptographic material.  Every reference is a URI or a digest.
+
+  Serialisation is illustrative.  A consumer binds on namespace URIs and
+  parses RDF; it must not match on element order, prefix choice or whitespace.
+  A signer may re-serialise this packet on the way through, so byte-level assumptions are unsafe.
+
+  SPDX-License-Identifier: 0BSD (see LICENSE-CODE).
+-->
+<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#"
+    xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"
+    xmlns:xdp="http://ns.xerdi.com/xdp/1.0/"
+    xmlns:xdap="http://ns.xerdi.com/xdap/1.0/">
+
+   <!-- Written by the toolchain, listed here so the fixture is a whole
+        packet rather than a fragment. -->
+   <pdfaid:part>4</pdfaid:part>
+   <pdfaid:conformance>F</pdfaid:conformance>
+   <pdfaid:rev>2020</pdfaid:rev>
+   <dc:format>application/pdf</dc:format>
+   <dc:title>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Addendum to the services agreement</rdf:li>
+    </rdf:Alt>
+   </dc:title>
+   <dc:language><rdf:Bag><rdf:li>nl</rdf:li></rdf:Bag></dc:language>
+   <dc:source>addendum.tex</dc:source>
+
+   <!-- Author.  Not the owner, not the approver. -->
+   <dc:creator><rdf:Seq><rdf:li>Erik Nijenhuis</rdf:li></rdf:Seq></dc:creator>
+
+   <xmp:CreatorTool>LaTeX</xmp:CreatorTool>
+   <xmp:CreateDate>2026-08-22T14:42:07+02:00</xmp:CreateDate>
+   <xmp:ModifyDate>2026-08-22T14:42:07+02:00</xmp:ModifyDate>
+   <xmp:MetadataDate>2026-08-22T14:42:07+02:00</xmp:MetadataDate>
+
+   <!-- Identity.  DocumentID is the chain; InstanceID is these bytes;
+        OriginalDocumentID is the contract this addendum ultimately derives
+        from. -->
+   <xmpMM:DocumentID>urn:xdap:document:20260822T101500-9f2c1a44</xmpMM:DocumentID>
+   <xmpMM:InstanceID>urn:xdap:revision:20260822T144207-4b7e0d13</xmpMM:InstanceID>
+   <xmpMM:OriginalDocumentID>urn:xdap:document:20260814T090301-1f3ac902</xmpMM:OriginalDocumentID>
+   <xmpMM:RenditionClass>default</xmpMM:RenditionClass>
+
+   <!-- Lineage.  Backwards only: an artefact at 0444 can never be told that
+        a successor exists. -->
+   <xmpMM:DerivedFrom rdf:parseType="Resource">
+    <stRef:documentID>urn:xdap:document:20260822T101500-9f2c1a44</stRef:documentID>
+    <stRef:instanceID>urn:xdap:revision:20260822T101500-9f2c1a44</stRef:instanceID>
+   </xmpMM:DerivedFrom>
+
+   <!-- Resources whose CONTENT entered this PDF.  The EDT and the toolchain
+        are not ingredients: they are in xdp:sourceTuple. -->
+   <xmpMM:Ingredients>
+    <rdf:Bag>
+     <rdf:li rdf:parseType="Resource">
+      <stRef:documentID>urn:xdap:document:20260814T090301-1f3ac902</stRef:documentID>
+      <stRef:instanceID>urn:xdap:revision:20260814T090301-1f3ac902</stRef:instanceID>
+      <stRef:filePath>services-agreement.pdf</stRef:filePath>
+     </rdf:li>
+    </rdf:Bag>
+   </xmpMM:Ingredients>
+
+   <!-- Lifecycle of the typesetting run only.  Never a signature. -->
+   <xmpMM:History>
+    <rdf:Seq>
+     <rdf:li rdf:parseType="Resource">
+      <stEvt:action>created</stEvt:action>
+      <stEvt:when>2026-08-22T14:42:07+02:00</stEvt:when>
+      <stEvt:softwareAgent>xdp-cli:r70123-4f1a9c</stEvt:softwareAgent>
+      <stEvt:instanceID>urn:xdap:revision:20260822T144207-4b7e0d13</stEvt:instanceID>
+     </rdf:li>
+    </rdf:Seq>
+   </xmpMM:History>
+
+   <!-- Accountable that this document is correct and current.  No standard
+        property means this; xmpRights:Owner is a copyright statement. -->
+   <xdp:owner>Compliance Officer</xdp:owner>
+
+   <!-- The inputs, whenever built: no date, epoch, document id or predecessor.
+        An illustrative value. -->
+   <xdp:inputDigest rdf:parseType="Resource">
+    <xdp:algorithm>SHA-256</xdp:algorithm>
+    <xdp:digestValue>5b62cedfcd253edea15dbd983f0bbf64f2565ad33b7867753d117fd317240f6f</xdp:digestValue>
+   </xdp:inputDigest>
+
+   <!-- The build coordinates.  A projection of the manifest, which stays
+        authoritative. -->
+   <xdp:sourceTuple rdf:parseType="Resource">
+    <xdp:edtRef>legal/agreement-addendum</xdp:edtRef>
+    <xdp:edtCommit>a4fa4790c3d1e8b25f6047ac9e13bb2d5c8071af</xdp:edtCommit>
+    <xdp:portfolioCommit>6728215bd0a91c4437f5e2ab08d6cc19e3417f5b</xdp:portfolioCommit>
+    <xdp:brandingUrl>https://git.example.org/example/branding.git</xdp:brandingUrl>
+    <xdp:brandingCommit>09d4401f7e6b2c58a13de904fb77c2b6e0d5a318</xdp:brandingCommit>
+    <xdp:payloadDigest rdf:parseType="Resource">
+     <xdp:algorithm>SHA-256</xdp:algorithm>
+     <xdp:digestValue>9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08</xdp:digestValue>
+    </xdp:payloadDigest>
+    <xdp:context>
+     <rdf:Seq>
+      <rdf:li>audience=client</rdf:li>
+      <rdf:li>draft=false</rdf:li>
+     </rdf:Seq>
+    </xdp:context>
+    <xdp:toolchain>xdp-cli@sha256:3b1f7c0a9d5e2846bb71f4c0d9a3e5f27180cc4b6e9a2d7f18305c4a6b9e17d2</xdp:toolchain>
+    <xdp:timestampGuarantee>wall-clock</xdp:timestampGuarantee>
+   </xdp:sourceTuple>
+
+   <!-- Observations.  Each one is stamped with who made it and when, and
+        each names where the full record is held.  None of them proves
+        anything on its own. -->
+   <xdp:evidence>
+    <rdf:Bag>
+     <rdf:li rdf:parseType="Resource">
+      <xdp:kind>source-document</xdp:kind>
+      <xdp:subject>urn:xdap:revision:20260814T090301-1f3ac902</xdp:subject>
+      <xdp:subjectName>services-agreement.pdf</xdp:subjectName>
+      <xdp:digest rdf:parseType="Resource">
+       <xdp:algorithm>SHA-256</xdp:algorithm>
+       <xdp:digestValue>5f2b1e4c8a37d90b6e1f2c53a8d47b90ce3f1a6d258b7c04e9f3a1b6d2c58e07</xdp:digestValue>
+      </xdp:digest>
+      <xdp:observedAt>2026-08-14T09:03:01+02:00</xdp:observedAt>
+      <xdp:observedBy>xdap-api 1.4.0</xdp:observedBy>
+      <xdp:recordRef>https://archive.example.org/v1/documents/20260814T090301-1f3ac902</xdp:recordRef>
+     </rdf:li>
+     <rdf:li rdf:parseType="Resource">
+      <xdp:kind>source-signature</xdp:kind>
+      <xdp:subject>urn:xdap:revision:20260814T090301-1f3ac902</xdp:subject>
+      <xdp:subjectName>Signature of the client</xdp:subjectName>
+      <xdp:digest rdf:parseType="Resource">
+       <xdp:algorithm>SHA-256</xdp:algorithm>
+       <xdp:digestValue>5f2b1e4c8a37d90b6e1f2c53a8d47b90ce3f1a6d258b7c04e9f3a1b6d2c58e07</xdp:digestValue>
+      </xdp:digest>
+      <xdp:observedAt>2026-08-14T09:12:44+02:00</xdp:observedAt>
+      <xdp:observedBy>pyhanko 0.32.0</xdp:observedBy>
+      <xdp:finding>valid</xdp:finding>
+      <xdp:findingProfile>PAdES B-LT</xdp:findingProfile>
+      <xdp:findingDetail>Chain complete; revocation data present at validation time.</xdp:findingDetail>
+      <xdp:findingReport>https://archive.example.org/v1/validations/8c1d47f2</xdp:findingReport>
+      <xdp:verificationKeyId>3AA5C34371567BD2FE9A4DBE6E1B4F87C0D25E93</xdp:verificationKeyId>
+      <xdp:verificationKeyRef>https://example.org/keys/</xdp:verificationKeyRef>
+      <xdp:recordRef>https://archive.example.org/v1/documents/20260814T090301-1f3ac902</xdp:recordRef>
+     </rdf:li>
+    </rdf:Bag>
+   </xdp:evidence>
+
+   <!-- Custody.  No xdap property may appear without xdap:archiveRecord. -->
+   <xdap:archiveRecord>https://archive.example.org/v1/documents/20260822T144207-4b7e0d13/manifest.json</xdap:archiveRecord>
+   <xdap:custodian>Example Organisation</xdap:custodian>
+   <xdap:custodianContact>
+    <rdf:Bag>
+     <rdf:li>mailto:archive@example.org</rdf:li>
+     <rdf:li>https://example.org/archive/</rdf:li>
+    </rdf:Bag>
+   </xdap:custodianContact>
+   <xdap:origin>built</xdap:origin>
+
+   <!-- Retention.  No triggerDate and no dispositionDate: the contract has
+        not ended.  This document will never carry one, because it can never
+        be rewritten, and the calculated date would not be authority for
+        destroying anything even if it were here. -->
+   <xdap:retention rdf:parseType="Resource">
+    <xdap:policy>example/legal/agreement</xdap:policy>
+    <xdap:policySource>legal/agreement-addendum@a4fa4790c3d1e8b25f6047ac9e13bb2d5c8071af</xdap:policySource>
+    <xdap:trigger>event</xdap:trigger>
+    <xdap:triggerEvent>contract-end</xdap:triggerEvent>
+    <xdap:period>P7Y</xdap:period>
+    <xdap:dispositionAction>review</xdap:dispositionAction>
+    <xdap:legalHold>False</xdap:legalHold>
+    <xdap:authority>https://archive.example.org/v1/documents/20260822T144207-4b7e0d13/manifest.json</xdap:authority>
+   </xdap:retention>
+
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>
