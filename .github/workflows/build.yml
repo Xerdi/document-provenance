@@ -22,7 +22,7 @@ permissions:
 env:
   # The document class.  Public, but Xerdi-branded and without an open
   # licence; pinned so that a change there cannot change a release here.
-  PACKAGING_REF: d612b48
+  PACKAGING_REF: 44b2d045eb2477fa2b610cd60dab5d12b8c53640
   # The Xerdi wordmark font (SIL OFL), from Google Fonts, pinned by commit and
   # by digest.
   RIGHTEOUS_URL: https://raw.githubusercontent.com/google/fonts/90abd17b4f97671435798b6147b698aa9087612f/ofl/righteous/Righteous-Regular.ttf
