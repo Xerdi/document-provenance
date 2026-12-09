@@ -62,10 +62,12 @@ jobs:
       - name: PDF
         run: make PACKAGING="$GITHUB_WORKSPACE/.packaging"
 
-      - name: Footer names this commit
+      # gitinfo-lua writes git describe: the tag on a tagged commit, the hash
+      # otherwise.
+      - name: Footer names this version
         run: |
-          rev=$(git rev-parse --short HEAD)
-          pdftotext -f 2 -l 2 document-provenance-spec.pdf - | grep -q "Rev. $rev"
+          rev=$(git describe --tags --always)
+          pdftotext -f 2 -l 2 document-provenance-spec.pdf - | grep -qF "Rev. $rev"
 
       - uses: actions/upload-artifact@v7
         with:
